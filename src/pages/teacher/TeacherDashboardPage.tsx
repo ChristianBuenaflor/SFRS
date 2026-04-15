@@ -126,6 +126,11 @@ const TeacherDashboardPage: React.FC = () => {
   const [floatingMenuOpen, setFloatingMenuOpen] = useState<boolean>(false);
   const [itemToShare, setItemToShare] = useState<RepositoryItem | null>(null);
   const [shareDialogOpen, setShareDialogOpen] = useState<boolean>(false);
+  const [emptySpaceContextMenu, setEmptySpaceContextMenu] = useState<{
+    visible: boolean;
+    x: number;
+    y: number;
+  }>({ visible: false, x: 0, y: 0 });
 
   // API functions using your imported api function
   const repositoryApi = {
@@ -154,9 +159,7 @@ const TeacherDashboardPage: React.FC = () => {
         // Track upload progress
         xhr.upload.addEventListener("progress", (event) => {
           if (event.lengthComputable) {
-            const progress = Math.round(
-              (event.loaded / event.total) * 100,
-            );
+            const progress = Math.round((event.loaded / event.total) * 100);
             onProgress?.(progress);
           }
         });
@@ -407,21 +410,18 @@ const TeacherDashboardPage: React.FC = () => {
         position: "bottom-right",
       });
 
-      const response = await repositoryApi.uploadFile(
-        formData,
-        (progress) => {
-          setUploadProgress((prev) => ({
-            ...prev,
-            [fileKey]: progress,
-          }));
+      const response = await repositoryApi.uploadFile(formData, (progress) => {
+        setUploadProgress((prev) => ({
+          ...prev,
+          [fileKey]: progress,
+        }));
 
-          // Update toast with progress
-          toast.loading(`Uploading ${fileObj?.name}... ${progress}%`, {
-            id: toastId,
-            position: "bottom-right",
-          });
-        },
-      );
+        // Update toast with progress
+        toast.loading(`Uploading ${fileObj?.name}... ${progress}%`, {
+          id: toastId,
+          position: "bottom-right",
+        });
+      });
 
       if (response.isSuccess) {
         toast.success(`✓ ${fileObj?.name} uploaded successfully`, {
@@ -566,6 +566,23 @@ const TeacherDashboardPage: React.FC = () => {
     setItemToShare(item);
     setShareDialogOpen(true);
     setContextMenu({ visible: false, x: 0, y: 0, item: null });
+  };
+
+  const handleEmptySpaceContextMenu = (e: React.MouseEvent): void => {
+    e.preventDefault();
+    // Only show context menu if clicking on empty space or CardContent
+    const target = e.target as HTMLElement;
+    if (
+      target.classList.contains("card-content") ||
+      target === e.currentTarget ||
+      target.parentElement?.classList.contains("card-content")
+    ) {
+      setEmptySpaceContextMenu({
+        visible: true,
+        x: e.clientX,
+        y: e.clientY,
+      });
+    }
   };
 
   // Drag and drop handlers
@@ -827,6 +844,7 @@ const TeacherDashboardPage: React.FC = () => {
   useEffect(() => {
     const handleClickOutside = () => {
       setContextMenu({ visible: false, x: 0, y: 0, item: null });
+      setEmptySpaceContextMenu({ visible: false, x: 0, y: 0 });
     };
 
     document.addEventListener("click", handleClickOutside);
@@ -956,7 +974,10 @@ const TeacherDashboardPage: React.FC = () => {
             </Breadcrumb>
           </CardHeader>
 
-          <CardContent>
+          <CardContent
+            className="card-content"
+            onContextMenu={handleEmptySpaceContextMenu}
+          >
             {isLoading ? (
               <div className="flex items-center justify-center py-12">
                 <Loader2 className="w-8 h-8 animate-spin text-slate-400" />
@@ -1296,10 +1317,10 @@ const TeacherDashboardPage: React.FC = () => {
       <Dialog open={shareDialogOpen} onOpenChange={setShareDialogOpen}>
         <DialogContent className="sm:max-w-[425px]">
           <DialogHeader>
-            <DialogTitle>Share {itemToShare?.type === 'folder' ? 'Folder' : 'File'}</DialogTitle>
-            <DialogDescription>
-              {itemToShare?.name}
-            </DialogDescription>
+            <DialogTitle>
+              Share {itemToShare?.type === "folder" ? "Folder" : "File"}
+            </DialogTitle>
+            <DialogDescription>{itemToShare?.name}</DialogDescription>
           </DialogHeader>
           <div className="space-y-4 py-4">
             <div className="space-y-2">
@@ -1333,7 +1354,7 @@ const TeacherDashboardPage: React.FC = () => {
                     const shareLink = `${window.location.origin}/share/${itemToShare?.id}`;
                     window.open(
                       `mailto:?subject=Check out this ${itemToShare?.type}&body=${shareLink}`,
-                      '_blank'
+                      "_blank",
                     );
                   }}
                 >
@@ -1379,33 +1400,77 @@ const TeacherDashboardPage: React.FC = () => {
         }
       />
 
+      {/* Empty Space Context Menu */}
+      {emptySpaceContextMenu.visible && (
+        <div
+          className="fixed z-50 bg-white border border-gray-200 rounded-lg shadow-lg py-1 min-w-[160px]"
+          style={{
+            left: Math.min(emptySpaceContextMenu.x, window.innerWidth - 180),
+            top: Math.min(emptySpaceContextMenu.y, window.innerHeight - 200),
+          }}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <button
+            className="w-full text-left px-4 py-2 hover:bg-gray-100 flex items-center gap-2 text-sm"
+            onClick={() => {
+              setUploadDialogOpen(true);
+              setEmptySpaceContextMenu({ visible: false, x: 0, y: 0 });
+            }}
+          >
+            <Upload className="w-4 h-4" />
+            Upload File
+          </button>
+          <button
+            className="w-full text-left px-4 py-2 hover:bg-gray-100 flex items-center gap-2 text-sm"
+            onClick={() => {
+              setCreateFolderDialogOpen(true);
+              setEmptySpaceContextMenu({ visible: false, x: 0, y: 0 });
+            }}
+          >
+            <FolderPlus className="w-4 h-4" />
+            New Folder
+          </button>
+        </div>
+      )}
+
       {/* Floating Action Button Group - Bottom Left */}
       <div className="fixed bottom-8 left-8 z-40">
         <div className="relative">
           {floatingMenuOpen && (
-            <div className="absolute bottom-20 left-0 bg-white border border-gray-200 rounded-lg shadow-lg py-2 min-w-[200px] mb-2">
-              <button
-                className="w-full text-left px-4 py-2 hover:bg-gray-100 flex items-center gap-2 text-sm"
-                onClick={() => {
-                  setUploadDialogOpen(true);
-                  setFloatingMenuOpen(false);
-                }}
-              >
-                <Upload className="w-4 h-4" />
-                Upload File
-              </button>
-              <button
-                className="w-full text-left px-4 py-2 hover:bg-gray-100 flex items-center gap-2 text-sm"
-                onClick={() => {
-                  setCreateFolderDialogOpen(true);
-                  setFloatingMenuOpen(false);
-                }}
-              >
-                <FolderPlus className="w-4 h-4" />
-                New Folder
-              </button>
-            </div>
+            <>
+              {/* BACKDROP */}
+              <div
+                className="fixed inset-0 z-30"
+                onClick={() => setFloatingMenuOpen(false)}
+              />
+
+              {/* MENU */}
+              <div className="absolute bottom-20 left-0 z-40 bg-white border border-gray-200 rounded-lg shadow-lg py-2 min-w-[200px] mb-2">
+                <button
+                  className="w-full text-left px-4 py-2 hover:bg-gray-100 flex items-center gap-2 text-sm"
+                  onClick={() => {
+                    setUploadDialogOpen(true);
+                    setFloatingMenuOpen(false);
+                  }}
+                >
+                  <Upload className="w-4 h-4" />
+                  Upload File
+                </button>
+
+                <button
+                  className="w-full text-left px-4 py-2 hover:bg-gray-100 flex items-center gap-2 text-sm"
+                  onClick={() => {
+                    setCreateFolderDialogOpen(true);
+                    setFloatingMenuOpen(false);
+                  }}
+                >
+                  <FolderPlus className="w-4 h-4" />
+                  New Folder
+                </button>
+              </div>
+            </>
           )}
+
           <Button
             onClick={() => setFloatingMenuOpen(!floatingMenuOpen)}
             className="rounded-full w-14 h-14 p-0 shadow-lg hover:shadow-xl"

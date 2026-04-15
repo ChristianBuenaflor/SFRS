@@ -1,0 +1,865 @@
+// components/TeacherDashboard.tsx
+import type { User, Folder, File, FolderWithId, ContextMenuState, RepositoryItem, RepositoryResponse, PaginationState, ApiResponse, } from '@/types/TeacherTypes'
+import React, { useState, useEffect, useRef } from "react";
+import { useNavigate } from "react-router-dom";
+import { FileUploadDialog } from "./components/FileUploadDialog";
+import { CreateFolderDialog } from "./components/CreateFolderDialog";
+import { FilePreviewDialog } from "./components/FilePreviewDialog";
+import { RenameDialog } from "./components/RenameDialog";
+import { ContextMenu } from "./components/ContextMenu";
+import { Button } from "@/components/ui/button";
+import { FileThumbnail } from "./components/FileThumbnail";
+import {
+    Card,
+    CardContent,
+    CardDescription,
+    CardHeader,
+    CardTitle,
+} from "@/components/ui/card";
+import {
+    Breadcrumb,
+    BreadcrumbItem,
+    BreadcrumbLink,
+    BreadcrumbList,
+    BreadcrumbPage,
+    BreadcrumbSeparator,
+} from "@/components/ui/breadcrumb";
+import { toast } from "sonner";
+import {
+    FileText,
+    Upload,
+    LogOut,
+    Loader2,
+    FolderPlus,
+    Folder as FolderIcon,
+    Home,
+    ChevronRight,
+    ChevronLeft,
+    ChevronRight as ChevronRightIcon,
+} from "lucide-react";
+
+import api from '@/lib/api'
+
+const TeacherDashboard: React.FC = () => {
+    const navigate = useNavigate();
+    const user: User = JSON.parse(localStorage.getItem("user") || "{}");
+    const containerRef = useRef<HTMLDivElement>(null);
+
+    const [repository, setRepository] = useState<{ folders: Folder[], files: File[] }>({ folders: [], files: [] });
+    const [currentFolderId, setCurrentFolderId] = useState<number | null>(null);
+    const [isLoading, setIsLoading] = useState<boolean>(true);
+    const [uploadDialogOpen, setUploadDialogOpen] = useState<boolean>(false);
+    const [createFolderDialogOpen, setCreateFolderDialogOpen] = useState<boolean>(false);
+    const [allFolders, setAllFolders] = useState<FolderWithId[]>([]);
+
+    // New states for enhanced functionality
+    const [previewFile, setPreviewFile] = useState<File | null>(null);
+    const [previewDialogOpen, setPreviewDialogOpen] = useState<boolean>(false);
+    const [contextMenu, setContextMenu] = useState<ContextMenuState>({
+        visible: false,
+        x: 0,
+        y: 0,
+        item: null
+    });
+    const [renameDialogOpen, setRenameDialogOpen] = useState<boolean>(false);
+    const [itemToRename, setItemToRename] = useState<RepositoryItem | null>(null);
+    const [pagination, setPagination] = useState<PaginationState>({
+        currentPage: 1,
+        itemsPerPage: 20,
+        totalItems: 0
+    });
+
+    // API functions using your imported api function
+    const repositoryApi = {
+        async getMyRepository(): Promise<RepositoryResponse> {
+            return await api('/my-repository');
+        },
+
+        async createFolder(folderData: { folder_name: string; parent_id?: number | null }): Promise<ApiResponse> {
+            return await api('/create/folders', {
+                method: 'POST',
+                body: folderData
+            });
+        },
+
+        async uploadFile(formData: FormData): Promise<ApiResponse> {
+            const token = localStorage.getItem('token');
+            const response = await fetch('https://api-sfrs.slarenasitsolutions.com/public/api/file/upload', {
+                method: 'POST',
+                headers: {
+                    'Authorization': `Bearer ${token}`,
+                },
+                body: formData
+            });
+            return response.json();
+        },
+
+        async updateFolder(folderId: number, folderData: { folder_name: string; parent_id?: number | null }): Promise<ApiResponse> {
+            return await api(`/update/folders/${folderId}`, {
+                method: 'POST',
+                body: folderData
+            });
+        },
+
+        async updateFile(fileId: number, fileData: { file_name: string }): Promise<ApiResponse> {
+            return await api(`/update/files/${fileId}`, {
+                method: 'POST',
+                body: fileData
+            });
+        },
+
+        async deleteFolder(folderId: number): Promise<ApiResponse> {
+            return await api(`/folders/${folderId}`, {
+                method: 'DELETE'
+            });
+        },
+
+        async deleteFile(fileId: number): Promise<ApiResponse> {
+            return await api(`/files/${fileId}`, {
+                method: 'DELETE'
+            });
+        },
+
+        async downloadFile(fileId: number): Promise<void> {
+            const token = localStorage.getItem('token');
+            const response = await fetch(`https://api-sfrs.slarenasitsolutions.com/public/api/download/${fileId}`, {
+                method: "GET",
+                headers: {
+                    Authorization: `Bearer ${token}`,
+                },
+            });
+
+            if (!response.ok) {
+                let errorMsg = "Failed to download file.";
+                try {
+                    const errorData = await response.json();
+                    errorMsg = errorData.message || errorMsg;
+                } catch {
+                    // ignore parsing error for non-JSON
+                }
+                throw new Error(errorMsg);
+            }
+
+            const blob = await response.blob();
+            const downloadUrl = window.URL.createObjectURL(blob);
+
+            // Get filename from response headers or use a default
+            const contentDisposition = response.headers.get('content-disposition');
+            let filename = "downloaded_file";
+            if (contentDisposition) {
+                const filenameMatch = contentDisposition.match(/filename="?(.+)"?/);
+                if (filenameMatch) {
+                    filename = filenameMatch[1];
+                }
+            }
+
+            const link = document.createElement("a");
+            link.href = downloadUrl;
+            link.download = filename;
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            window.URL.revokeObjectURL(downloadUrl);
+        },
+    };
+
+    // Helper to flatten nested folders for dropdown
+    const flattenFolders = (folders: Folder[] | undefined, result: FolderWithId[] = []): FolderWithId[] => {
+        if (!folders || !Array.isArray(folders)) {
+            return result;
+        }
+
+        folders.forEach(folder => {
+            if (folder.id !== null) {
+                const folderWithId: FolderWithId = {
+                    ...folder,
+                    id: folder.id
+                };
+                result.push(folderWithId);
+            }
+            if (folder.children && folder.children.length > 0) {
+                flattenFolders(folder.children, result);
+            }
+        });
+        return result;
+    };
+
+    // Fetch repository data
+    const fetchRepository = async (): Promise<void> => {
+        setIsLoading(true);
+        try {
+            const response = await repositoryApi.getMyRepository();
+            console.log('API Response:', response);
+
+            if (response.isSuccess && response.data) {
+                setRepository({
+                    folders: Array.isArray(response.data.folders) ? response.data.folders : [],
+                    files: Array.isArray(response.data.files) ? response.data.files : []
+                });
+
+                const flatFolders = flattenFolders(response.data.folders);
+                setAllFolders(flatFolders);
+
+                // Calculate total items for pagination
+                const currentItems = getCurrentItems();
+                setPagination(prev => ({
+                    ...prev,
+                    totalItems: currentItems.length
+                }));
+            } else {
+                toast.error(response.message || "Failed to load repository");
+                setRepository({ folders: [], files: [] });
+                setAllFolders([]);
+            }
+        } catch (error) {
+            console.error('Error fetching repository:', error);
+            toast.error("Error connecting to server");
+            setRepository({ folders: [], files: [] });
+            setAllFolders([]);
+        } finally {
+            setIsLoading(false);
+        }
+    };
+
+    useEffect(() => {
+        fetchRepository();
+    }, [currentFolderId]);
+
+    const handleLogout = async () => {
+        const token = localStorage.getItem('token');
+        if (!token) {
+            toast.error("No Token. Please login!")
+            return
+        }
+
+        try {
+            const res = await fetch(`https://api-sfrs.slarenasitsolutions.com/public/api/logout`, {
+                method: 'POST',
+                headers: {
+                    'Authorization': `Bearer ${token}`,
+                },
+            });
+            const resData: any = await res.json()
+            if (resData) {
+                localStorage.removeItem("token");
+                localStorage.removeItem("user");
+                toast.success("Logged out successfully");
+                navigate("/");
+            } else {
+                toast.error("Logout failed");
+            }
+        } catch (error) {
+            console.error('Logout error:', error);
+            toast.error("Logout failed");
+        }
+    };
+
+    // Create folder handler
+    const handleCreateFolder = async (folderName: string): Promise<boolean> => {
+        try {
+            const response = await repositoryApi.createFolder({
+                folder_name: folderName,
+                parent_id: currentFolderId
+            });
+
+            if (response.isSuccess) {
+                toast.success("Folder created successfully");
+                await fetchRepository();
+                return true;
+            } else {
+                toast.error(response.message || "Failed to create folder");
+                return false;
+            }
+        } catch (error) {
+            console.error('Error creating folder:', error);
+            toast.error("Error creating folder");
+            return false;
+        }
+    };
+
+    // Upload file handler
+    const handleUploadFile = async (formData: FormData): Promise<boolean> => {
+        try {
+            const response = await repositoryApi.uploadFile(formData);
+
+            if (response.isSuccess) {
+                toast.success("File uploaded successfully");
+                await fetchRepository();
+                return true;
+            } else {
+                toast.error(response.message || "Failed to upload file");
+                return false;
+            }
+        } catch (error) {
+            console.error('Error uploading file:', error);
+            toast.error("Error uploading file");
+            return false;
+        }
+    };
+
+    // Download file handler
+    const handleDownloadFile = async (file: File): Promise<void> => {
+        try {
+            await repositoryApi.downloadFile(file.id);
+            toast.success("Download started");
+        } catch (error: any) {
+            console.error("Error downloading file:", error);
+            toast.error(error.message || "Failed to download file");
+        }
+    };
+
+    // File preview handler
+    const handleFilePreview = (file: File): void => {
+        setPreviewFile(file);
+        setPreviewDialogOpen(true);
+    };
+
+    // Context menu handlers
+    const handleContextMenu = (event: React.MouseEvent, item: RepositoryItem): void => {
+        event.preventDefault();
+        setContextMenu({
+            visible: true,
+            x: event.clientX,
+            y: event.clientY,
+            item
+        });
+    };
+
+    const handleRename = (item: RepositoryItem): void => {
+        setItemToRename(item);
+        setRenameDialogOpen(true);
+        setContextMenu({ visible: false, x: 0, y: 0, item: null });
+    };
+
+    const handleRenameSubmit = async (newName: string): Promise<boolean> => {
+        if (!itemToRename) return false;
+
+        try {
+            let response: ApiResponse;
+
+            if (itemToRename.type === 'folder') {
+                const folder = itemToRename.originalData as Folder;
+                response = await repositoryApi.updateFolder(folder.id!, {
+                    folder_name: newName,
+                    parent_id: currentFolderId
+                });
+            } else {
+                const file = itemToRename.originalData as File;
+                response = await repositoryApi.updateFile(file.id, {
+                    file_name: newName
+                });
+            }
+
+            if (response.isSuccess) {
+                toast.success(`${itemToRename.type === 'folder' ? 'Folder' : 'File'} renamed successfully`);
+                await fetchRepository();
+                return true;
+            } else {
+                toast.error(response.message || `Failed to rename ${itemToRename.type}`);
+                return false;
+            }
+        } catch (error) {
+            console.error('Error renaming item:', error);
+            toast.error(`Error renaming ${itemToRename.type}`);
+            return false;
+        }
+    };
+
+    const handleDelete = async (item: RepositoryItem): Promise<void> => {
+        if (!confirm(`Are you sure you want to delete "${item.name}"? This action cannot be undone.`)) return;
+
+        try {
+            let response: ApiResponse;
+
+            if (item.type === 'folder') {
+                const folder = item.originalData as Folder;
+                response = await repositoryApi.deleteFolder(folder.id!);
+            } else {
+                const file = item.originalData as File;
+                response = await repositoryApi.deleteFile(file.id);
+            }
+
+            if (response.isSuccess) {
+                toast.success(`${item.type === 'folder' ? 'Folder' : 'File'} deleted successfully`);
+                await fetchRepository();
+            } else {
+                toast.error(response.message || `Failed to delete ${item.type}`);
+            }
+        } catch (error) {
+            console.error('Error deleting item:', error);
+            toast.error(`Error deleting ${item.type}`);
+        }
+        setContextMenu({ visible: false, x: 0, y: 0, item: null });
+    };
+
+    // Pagination handlers
+    const handlePageChange = (newPage: number): void => {
+        setPagination(prev => ({ ...prev, currentPage: newPage }));
+    };
+
+    const handleItemsPerPageChange = (newItemsPerPage: number): void => {
+        setPagination(prev => ({
+            ...prev,
+            itemsPerPage: newItemsPerPage,
+            currentPage: 1 // Reset to first page
+        }));
+    };
+
+    // Helper function to get current folder's contents as combined items
+    const getCurrentItems = (): RepositoryItem[] => {
+        const items: RepositoryItem[] = [];
+
+        const findFolder = (folders: Folder[], targetId: number | null): Folder | null => {
+            if (!folders || !Array.isArray(folders)) return null;
+
+            for (const folder of folders) {
+                if (folder.id === targetId) {
+                    return folder;
+                }
+                if (folder.children && folder.children.length > 0) {
+                    const found = findFolder(folder.children, targetId);
+                    if (found) return found;
+                }
+            }
+            return null;
+        };
+
+        if (currentFolderId === null) {
+            // Root level - show folders and root files together
+            const rootFolders = repository.folders.filter(folder => folder.id !== null);
+
+            // Add folders
+            rootFolders.forEach(folder => {
+                items.push({
+                    id: `folder-${folder.id}`,
+                    type: 'folder',
+                    name: folder.folder_name,
+                    createdAt: folder.created_at || '',
+                    updatedAt: folder.updated_at || '',
+                    itemCount: (folder.children?.length || 0) + (folder.files?.length || 0),
+                    url: folder.folder_url,
+                    originalData: folder
+                });
+            });
+
+            // Add root files
+            repository.files.forEach(file => {
+                items.push({
+                    id: `file-${file.id}`,
+                    type: 'file',
+                    name: file.file_name,
+                    createdAt: file.created_at,
+                    updatedAt: file.updated_at,
+                    fileType: file.file_type,
+                    fileSize: file.file_size,
+                    url: file.file_url,
+                    originalData: file
+                });
+            });
+        } else {
+            // Inside a specific folder
+            const currentFolder = findFolder(repository.folders, currentFolderId);
+            if (currentFolder) {
+                // Add subfolders
+                (currentFolder.children || []).forEach(folder => {
+                    items.push({
+                        id: `folder-${folder.id}`,
+                        type: 'folder',
+                        name: folder.folder_name,
+                        createdAt: folder.created_at || '',
+                        updatedAt: folder.updated_at || '',
+                        itemCount: (folder.children?.length || 0) + (folder.files?.length || 0),
+                        url: folder.folder_url,
+                        originalData: folder
+                    });
+                });
+
+                // Add files in this folder
+                (currentFolder.files || []).forEach(file => {
+                    items.push({
+                        id: `file-${file.id}`,
+                        type: 'file',
+                        name: file.file_name,
+                        createdAt: file.created_at,
+                        updatedAt: file.updated_at,
+                        fileType: file.file_type,
+                        fileSize: file.file_size,
+                        url: file.file_url,
+                        originalData: file
+                    });
+                });
+            }
+        }
+
+        return items;
+    };
+
+    // Helper function to get breadcrumb path
+    const getBreadcrumbPath = (): Folder[] => {
+        const path: Folder[] = [];
+
+        const findPath = (folders: Folder[], targetId: number | null, currentPath: Folder[]): boolean => {
+            if (!folders || !Array.isArray(folders)) return false;
+
+            for (const folder of folders) {
+                if (folder.id === null) continue;
+                const newPath = [...currentPath, folder];
+                if (folder.id === targetId) {
+                    path.push(...newPath);
+                    return true;
+                }
+                if (folder.children && folder.children.length > 0) {
+                    if (findPath(folder.children, targetId, newPath)) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        };
+
+        if (currentFolderId !== null) {
+            findPath(repository.folders, currentFolderId, []);
+        }
+
+        return path;
+    };
+
+    const formatFileSize = (bytes: number): string => {
+        if (bytes === 0) return '0 Bytes';
+        const k = 1024;
+        const sizes = ['Bytes', 'KB', 'MB', 'GB'];
+        const i = Math.floor(Math.log(bytes) / Math.log(k));
+        return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
+    };
+
+    // Get paginated items
+    const currentItems = getCurrentItems();
+    const breadcrumbPath = getBreadcrumbPath();
+
+    const startIndex = (pagination.currentPage - 1) * pagination.itemsPerPage;
+    const endIndex = startIndex + pagination.itemsPerPage;
+    const paginatedItems = currentItems.slice(startIndex, endIndex);
+    const totalPages = Math.ceil(currentItems.length / pagination.itemsPerPage);
+
+    // Close context menu when clicking outside
+    useEffect(() => {
+        const handleClickOutside = () => {
+            setContextMenu({ visible: false, x: 0, y: 0, item: null });
+        };
+
+        document.addEventListener('click', handleClickOutside);
+        return () => {
+            document.removeEventListener('click', handleClickOutside);
+        };
+    }, []);
+
+    return (
+        <div
+            className="min-h-screen bg-slate-50"
+            ref={containerRef}
+            onContextMenu={(e) => {
+                // Prevent context menu on empty space
+                if (e.target === containerRef.current) {
+                    e.preventDefault();
+                    setContextMenu({ visible: false, x: 0, y: 0, item: null });
+                }
+            }}
+        >
+            {/* Header */}
+            <header className="fixed top-0 w-full z-100 bg-white border-b">
+                <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex items-center justify-between">
+                    <div className="flex items-center gap-3">
+                        <div className="w-10 h-10 bg-blue-600 rounded-full flex items-center justify-center">
+                            <FileText className="w-5 h-5 text-white" />
+                        </div>
+                        <div>
+                            <h1 className="text-slate-900">File Repository</h1>
+                            <p className="text-sm text-slate-600">
+                                Welcome, {user?.full_name || user?.name || "Teacher"}
+                            </p>
+                        </div>
+                    </div>
+                    <Button variant="outline" onClick={handleLogout}>
+                        <LogOut className="w-4 h-4 mr-2" />
+                        Logout
+                    </Button>
+                </div>
+            </header>
+
+            {/* Main Content */}
+            <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-20 py-8">
+                <Card>
+                    <CardHeader>
+                        <div className="flex items-center justify-between mb-4">
+                            <div className="flex-1">
+                                <CardTitle>My Files</CardTitle>
+                                <CardDescription>Organize your files with folders</CardDescription>
+                            </div>
+                            <div className="flex gap-2">
+                                <Button
+                                    onClick={() => setCreateFolderDialogOpen(true)}
+                                    variant="outline"
+                                >
+                                    <FolderPlus className="w-4 h-4 mr-2" />
+                                    New Folder
+                                </Button>
+                                <Button onClick={() => setUploadDialogOpen(true)}>
+                                    <Upload className="w-4 h-4 mr-2" />
+                                    Upload File
+                                </Button>
+                            </div>
+                        </div>
+
+                        {/* Breadcrumb */}
+                        <Breadcrumb>
+                            <BreadcrumbList>
+                                <BreadcrumbItem>
+                                    <BreadcrumbLink
+                                        onClick={() => setCurrentFolderId(null)}
+                                        className="flex items-center gap-1 cursor-pointer hover:text-blue-600"
+                                    >
+                                        <Home className="w-4 h-4" />
+                                        Root
+                                    </BreadcrumbLink>
+                                </BreadcrumbItem>
+                                {breadcrumbPath.map((folder, index) => (
+                                    <React.Fragment key={folder.id}>
+                                        <BreadcrumbSeparator>
+                                            <ChevronRight className="w-4 h-4" />
+                                        </BreadcrumbSeparator>
+                                        <BreadcrumbItem>
+                                            {index === breadcrumbPath.length - 1 ? (
+                                                <BreadcrumbPage>{folder.folder_name}</BreadcrumbPage>
+                                            ) : (
+                                                <BreadcrumbLink
+                                                    onClick={() => setCurrentFolderId(folder.id!)}
+                                                    className="cursor-pointer hover:text-blue-600"
+                                                >
+                                                    {folder.folder_name}
+                                                </BreadcrumbLink>
+                                            )}
+                                        </BreadcrumbItem>
+                                    </React.Fragment>
+                                ))}
+                            </BreadcrumbList>
+                        </Breadcrumb>
+                    </CardHeader>
+
+                    <CardContent>
+                        {isLoading ? (
+                            <div className="flex items-center justify-center py-12">
+                                <Loader2 className="w-8 h-8 animate-spin text-slate-400" />
+                            </div>
+                        ) : (
+                            <div className="space-y-6">
+                                {/* Combined Folders and Files Grid */}
+                                {paginatedItems.length > 0 && (
+                                    <>
+                                        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
+                                            {paginatedItems.map((item) => (
+                                                <Card
+                                                    key={item.id}
+                                                    className="group relative cursor-pointer transition-all hover:shadow-md"
+                                                    onDoubleClick={() => {
+                                                        if (item.type === 'folder') {
+                                                            const folder = item.originalData as Folder;
+                                                            setCurrentFolderId(folder.id);
+                                                        } else {
+                                                            handleFilePreview(item.originalData as File);
+                                                        }
+                                                    }}
+                                                    onClick={() => {
+                                                        if (item.type === 'file') {
+                                                            handleFilePreview(item.originalData as File);
+                                                        }
+                                                    }}
+                                                    onContextMenu={(e) => handleContextMenu(e, item)}
+                                                >
+                                                    <CardContent className="p-4">
+                                                        <div className="flex flex-col items-center gap-3 text-center">
+                                                            {item.type === 'folder' ? (
+                                                                <FolderIcon className="w-12 h-12 text-amber-500" />
+                                                            ) : (
+                                                                <FileThumbnail
+                                                                    file={item.originalData as File}
+                                                                    className="w-12 h-12 "
+                                                                />
+                                                            )}
+
+                                                            <div className="w-full">
+                                                                <h3 className="font-medium text-sm break-words line-clamp-2">
+                                                                    {item.name}
+                                                                </h3>
+
+                                                                {item.type === 'folder' ? (
+                                                                    <p className="text-xs text-slate-500 mt-1">
+                                                                        {item.itemCount} item{item.itemCount !== 1 ? 's' : ''}
+                                                                    </p>
+                                                                ) : (
+                                                                    <p className="text-xs text-slate-500 mt-1">
+                                                                        {formatFileSize(item.fileSize!)}
+                                                                    </p>
+                                                                )}
+                                                            </div>
+
+                                                        </div>
+                                                    </CardContent>
+                                                </Card>
+                                            ))}
+                                        </div>
+
+                                        {/* Pagination Controls */}
+                                        {totalPages > 1 && (
+                                            <div className="flex items-center justify-between pt-4 border-t">
+                                                <div className="flex items-center gap-2">
+                                                    <span className="text-sm text-slate-600">Items per page:</span>
+                                                    <select
+                                                        value={pagination.itemsPerPage}
+                                                        onChange={(e) => handleItemsPerPageChange(Number(e.target.value))}
+                                                        className="text-sm border rounded px-2 py-1"
+                                                    >
+                                                        <option value={10}>10</option>
+                                                        <option value={20}>20</option>
+                                                        <option value={50}>50</option>
+                                                        <option value={100}>100</option>
+                                                    </select>
+                                                </div>
+
+                                                <div className="flex items-center gap-2">
+                                                    <Button
+                                                        variant="outline"
+                                                        size="sm"
+                                                        disabled={pagination.currentPage === 1}
+                                                        onClick={() => handlePageChange(pagination.currentPage - 1)}
+                                                    >
+                                                        <ChevronLeft className="w-4 h-4" />
+                                                    </Button>
+
+                                                    <span className="text-sm text-slate-600">
+                                                        Page {pagination.currentPage} of {totalPages}
+                                                    </span>
+
+                                                    <Button
+                                                        variant="outline"
+                                                        size="sm"
+                                                        disabled={pagination.currentPage === totalPages}
+                                                        onClick={() => handlePageChange(pagination.currentPage + 1)}
+                                                    >
+                                                        <ChevronRightIcon className="w-4 h-4" />
+                                                    </Button>
+                                                </div>
+                                            </div>
+                                        )}
+                                    </>
+                                )}
+
+                                {/* Empty State */}
+                                {paginatedItems.length === 0 && (
+                                    <div className="text-center py-12">
+                                        <FolderIcon className="w-16 h-16 text-slate-300 mx-auto mb-4" />
+                                        <p className="text-slate-600 mb-2">
+                                            {currentFolderId === null
+                                                ? "Your repository is empty"
+                                                : "This folder is empty"
+                                            }
+                                        </p>
+                                        <p className="text-sm text-slate-500 mb-4">
+                                            {currentFolderId === null
+                                                ? "Create a folder to get started"
+                                                : "Upload files to this folder or create subfolders"
+                                            }
+                                        </p>
+                                        <div className="flex gap-2 justify-center">
+                                            <Button
+                                                onClick={() => setCreateFolderDialogOpen(true)}
+                                                variant="outline"
+                                            >
+                                                <FolderPlus className="w-4 h-4 mr-2" />
+                                                New Folder
+                                            </Button>
+                                            <Button onClick={() => setUploadDialogOpen(true)}>
+                                                <Upload className="w-4 h-4 mr-2" />
+                                                Upload File
+                                            </Button>
+                                        </div>
+                                    </div>
+                                )}
+                            </div>
+                        )}
+                    </CardContent>
+                </Card>
+            </main>
+
+            {/* Dialogs */}
+            <CreateFolderDialog
+                open={createFolderDialogOpen}
+                onOpenChange={setCreateFolderDialogOpen}
+                onFolderCreated={handleCreateFolder}
+            />
+
+            <FileUploadDialog
+                open={uploadDialogOpen}
+                onOpenChange={setUploadDialogOpen}
+                onUploadSuccess={handleUploadFile}
+                selectedFolderId={currentFolderId}
+                folders={allFolders}
+            />
+
+            {/* File Preview Dialog */}
+            <FilePreviewDialog
+                open={previewDialogOpen}
+                onOpenChange={setPreviewDialogOpen}
+                file={previewFile}
+                onDownload={handleDownloadFile}
+                onRename={(file) => {
+                    const repoItem: RepositoryItem = {
+                        id: `file-${file.id}`,
+                        type: 'file',
+                        name: file.file_name,
+                        createdAt: file.created_at,
+                        updatedAt: file.updated_at,
+                        fileType: file.file_type,
+                        fileSize: file.file_size,
+                        url: file.file_url,
+                        originalData: file
+                    };
+                    handleRename(repoItem);
+                }}
+            />
+
+            {/* Rename Dialog */}
+            <RenameDialog
+                open={renameDialogOpen}
+                onOpenChange={setRenameDialogOpen}
+                item={itemToRename}
+                onRename={handleRenameSubmit}
+            />
+
+            {/* Context Menu */}
+            <ContextMenu
+                visible={contextMenu.visible}
+                x={contextMenu.x}
+                y={contextMenu.y}
+                item={contextMenu.item}
+                onRename={handleRename}
+                onDownload={(item) => {
+                    if (item.type === 'file') {
+                        handleDownloadFile(item.originalData as File);
+                    }
+                }}
+                onDelete={handleDelete}
+                onOpen={(item) => {
+                    if (item.type === 'folder') {
+                        const folder = item.originalData as Folder;
+                        setCurrentFolderId(folder.id);
+                    } else {
+                        handleFilePreview(item.originalData as File);
+                    }
+                }}
+                onClose={() => setContextMenu({ visible: false, x: 0, y: 0, item: null })}
+            />
+        </div>
+    );
+};
+
+export default TeacherDashboard;

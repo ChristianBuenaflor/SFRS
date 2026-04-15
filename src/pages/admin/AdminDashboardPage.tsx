@@ -47,7 +47,7 @@ import type { User, Folder, File, PendingUsersResponse, ApprovalHistoryItem, App
 
 type ViewMode = 'pending' | 'history';
 
-const AdminDashboard: React.FC = () => {
+const AdminDashboardPage: React.FC = () => {
     const navigate = useNavigate();
     const [files, setFiles] = useState<File[]>([]);
     const [folders, setFolders] = useState<Folder[]>([]);
@@ -1507,4 +1507,4 @@ const AdminDashboard: React.FC = () => {
     );
 };
 
-export default AdminDashboard;
+export default AdminDashboardPage;

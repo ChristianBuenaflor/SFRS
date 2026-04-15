@@ -2,13 +2,13 @@
 import type { User, Folder, File, FolderWithId, ContextMenuState, RepositoryItem, RepositoryResponse, PaginationState, ApiResponse, } from '@/types/TeacherTypes'
 import React, { useState, useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
-import { FileUploadDialog } from "./components/FileUploadDialog";
-import { CreateFolderDialog } from "./components/CreateFolderDialog";
-import { FilePreviewDialog } from "./components/FilePreviewDialog";
-import { RenameDialog } from "./components/RenameDialog";
-import { ContextMenu } from "./components/ContextMenu";
+import { FileUploadDialog } from "../../teacher/components/FileUploadDialog";
+import { CreateFolderDialog } from "../../teacher/components/CreateFolderDialog";
+import { FilePreviewDialog } from "../../teacher/components/FilePreviewDialog";
+import { RenameDialog } from "../../teacher/components/RenameDialog";
+import { ContextMenu } from "../../teacher/components/ContextMenu";
 import { Button } from "@/components/ui/button";
-import { FileThumbnail } from "./components/FileThumbnail";
+import { FileThumbnail } from "../../teacher/components/FileThumbnail";
 import {
     Card,
     CardContent,
@@ -16,6 +16,14 @@ import {
     CardHeader,
     CardTitle,
 } from "@/components/ui/card";
+import {
+    Table,
+    TableBody,
+    TableCell,
+    TableHead,
+    TableHeader,
+    TableRow,
+} from "@/components/ui/table";
 import {
     Breadcrumb,
     BreadcrumbItem,
@@ -36,11 +44,13 @@ import {
     ChevronRight,
     ChevronLeft,
     ChevronRight as ChevronRightIcon,
+    Grid3x3,
+    List,
 } from "lucide-react";
 
 import api from '@/lib/api'
 
-const TeacherDashboard: React.FC = () => {
+const TeacherDashboardPage : React.FC = () => {
     const navigate = useNavigate();
     const user: User = JSON.parse(localStorage.getItem("user") || "{}");
     const containerRef = useRef<HTMLDivElement>(null);
@@ -68,6 +78,9 @@ const TeacherDashboard: React.FC = () => {
         itemsPerPage: 20,
         totalItems: 0
     });
+    const [isDraggingOver, setIsDraggingOver] = useState<boolean>(false);
+    const [isUploadingFromDrop, setIsUploadingFromDrop] = useState<boolean>(false);
+    const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
 
     // API functions using your imported api function
     const repositoryApi = {
@@ -392,7 +405,62 @@ const TeacherDashboard: React.FC = () => {
         setContextMenu({ visible: false, x: 0, y: 0, item: null });
     };
 
-    // Pagination handlers
+    // Drag and drop handlers
+    const handleDragOver = (e: React.DragEvent<HTMLDivElement>) => {
+        e.preventDefault();
+        e.stopPropagation();
+        setIsDraggingOver(true);
+    };
+
+    const handleDragLeave = (e: React.DragEvent<HTMLDivElement>) => {
+        e.preventDefault();
+        e.stopPropagation();
+        // Only set to false if we're leaving the container entirely
+        if (e.target === containerRef.current) {
+            setIsDraggingOver(false);
+        }
+    };
+
+    const handleDrop = async (e: React.DragEvent<HTMLDivElement>) => {
+        e.preventDefault();
+        e.stopPropagation();
+        setIsDraggingOver(false);
+
+        const files = e.dataTransfer.files;
+        if (files.length === 0) return;
+
+        setIsUploadingFromDrop(true);
+
+        try {
+            // Upload each file
+            for (let i = 0; i < files.length; i++) {
+                const file = files[i];
+                const formData = new FormData();
+                
+                // Use filename as description
+                formData.append('description', file.name);
+                formData.append('file', file);
+                formData.append('remarks', 'Uploaded via drag and drop');
+                
+                if (currentFolderId !== null) {
+                    formData.append('folder_id', currentFolderId.toString());
+                }
+
+                try {
+                    const success = await handleUploadFile(formData);
+                    if (!success) {
+                        // Continue uploading other files even if one fails
+                        continue;
+                    }
+                } catch (error) {
+                    console.error(`Error uploading file ${file.name}:`, error);
+                    // Continue with next file
+                }
+            }
+        } finally {
+            setIsUploadingFromDrop(false);
+        }
+    };
     const handlePageChange = (newPage: number): void => {
         setPagination(prev => ({ ...prev, currentPage: newPage }));
     };
@@ -557,6 +625,9 @@ const TeacherDashboard: React.FC = () => {
         <div
             className="min-h-screen bg-slate-50"
             ref={containerRef}
+            onDragOver={handleDragOver}
+            onDragLeave={handleDragLeave}
+            onDrop={handleDrop}
             onContextMenu={(e) => {
                 // Prevent context menu on empty space
                 if (e.target === containerRef.current) {
@@ -565,6 +636,16 @@ const TeacherDashboard: React.FC = () => {
                 }
             }}
         >
+            {/* Drag and Drop Overlay */}
+            {isDraggingOver && (
+                <div className="fixed inset-0 bg-blue-500/20 border-4 border-dashed border-blue-500 flex items-center justify-center z-50 pointer-events-none">
+                    <div className="bg-white rounded-lg shadow-lg px-8 py-6 text-center">
+                        <Upload className="w-12 h-12 text-blue-600 mx-auto mb-3" />
+                        <p className="text-lg font-semibold text-slate-900">Drop files to upload</p>
+                        <p className="text-sm text-slate-600 mt-1">Files will be uploaded to {currentFolderId === null ? 'the root folder' : 'the current folder'}</p>
+                    </div>
+                </div>
+            )}
             {/* Header */}
             <header className="fixed top-0 w-full z-100 bg-white border-b">
                 <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex items-center justify-between">
@@ -607,6 +688,24 @@ const TeacherDashboard: React.FC = () => {
                                     <Upload className="w-4 h-4 mr-2" />
                                     Upload File
                                 </Button>
+                                <div className="flex gap-1 border rounded-lg p-1 bg-slate-100">
+                                    <Button
+                                        variant={viewMode === 'grid' ? 'default' : 'ghost'}
+                                        size="sm"
+                                        onClick={() => setViewMode('grid')}
+                                        title="Grid View"
+                                    >
+                                        <Grid3x3 className="w-4 h-4" />
+                                    </Button>
+                                    <Button
+                                        variant={viewMode === 'list' ? 'default' : 'ghost'}
+                                        size="sm"
+                                        onClick={() => setViewMode('list')}
+                                        title="List View"
+                                    >
+                                        <List className="w-4 h-4" />
+                                    </Button>
+                                </div>
                             </div>
                         </div>
 
@@ -650,63 +749,141 @@ const TeacherDashboard: React.FC = () => {
                             <div className="flex items-center justify-center py-12">
                                 <Loader2 className="w-8 h-8 animate-spin text-slate-400" />
                             </div>
+                        ) : isUploadingFromDrop ? (
+                            <div className="flex items-center justify-center py-12">
+                                <div className="text-center">
+                                    <Loader2 className="w-8 h-8 animate-spin text-blue-500 mx-auto mb-3" />
+                                    <p className="text-slate-600">Uploading files...</p>
+                                </div>
+                            </div>
                         ) : (
                             <div className="space-y-6">
-                                {/* Combined Folders and Files Grid */}
+                                {/* Combined Folders and Files Grid/List */}
                                 {paginatedItems.length > 0 && (
                                     <>
-                                        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
-                                            {paginatedItems.map((item) => (
-                                                <Card
-                                                    key={item.id}
-                                                    className="group relative cursor-pointer transition-all hover:shadow-md"
-                                                    onDoubleClick={() => {
-                                                        if (item.type === 'folder') {
-                                                            const folder = item.originalData as Folder;
-                                                            setCurrentFolderId(folder.id);
-                                                        } else {
-                                                            handleFilePreview(item.originalData as File);
-                                                        }
-                                                    }}
-                                                    onClick={() => {
-                                                        if (item.type === 'file') {
-                                                            handleFilePreview(item.originalData as File);
-                                                        }
-                                                    }}
-                                                    onContextMenu={(e) => handleContextMenu(e, item)}
-                                                >
-                                                    <CardContent className="p-4">
-                                                        <div className="flex flex-col items-center gap-3 text-center">
-                                                            {item.type === 'folder' ? (
-                                                                <FolderIcon className="w-12 h-12 text-amber-500" />
-                                                            ) : (
-                                                                <FileThumbnail
-                                                                    file={item.originalData as File}
-                                                                    className="w-12 h-12 "
-                                                                />
-                                                            )}
-
-                                                            <div className="w-full">
-                                                                <h3 className="font-medium text-sm break-words line-clamp-2">
-                                                                    {item.name}
-                                                                </h3>
-
+                                        {viewMode === 'grid' ? (
+                                            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
+                                                {paginatedItems.map((item) => (
+                                                    <Card
+                                                        key={item.id}
+                                                        className="group relative cursor-pointer transition-all hover:shadow-md"
+                                                        onDoubleClick={() => {
+                                                            if (item.type === 'folder') {
+                                                                const folder = item.originalData as Folder;
+                                                                setCurrentFolderId(folder.id);
+                                                            } else {
+                                                                handleFilePreview(item.originalData as File);
+                                                            }
+                                                        }}
+                                                        onClick={() => {
+                                                            if (item.type === 'file') {
+                                                                handleFilePreview(item.originalData as File);
+                                                            }
+                                                        }}
+                                                        onContextMenu={(e) => handleContextMenu(e, item)}
+                                                    >
+                                                        <CardContent className="p-4">
+                                                            <div className="flex flex-col items-center gap-3 text-center">
                                                                 {item.type === 'folder' ? (
-                                                                    <p className="text-xs text-slate-500 mt-1">
-                                                                        {item.itemCount} item{item.itemCount !== 1 ? 's' : ''}
-                                                                    </p>
+                                                                    <FolderIcon className="w-12 h-12 text-amber-500" />
                                                                 ) : (
-                                                                    <p className="text-xs text-slate-500 mt-1">
-                                                                        {formatFileSize(item.fileSize!)}
-                                                                    </p>
+                                                                    <FileThumbnail
+                                                                        file={item.originalData as File}
+                                                                        className="w-12 h-12 "
+                                                                    />
                                                                 )}
-                                                            </div>
 
-                                                        </div>
-                                                    </CardContent>
-                                                </Card>
-                                            ))}
-                                        </div>
+                                                                <div className="w-full">
+                                                                    <h3 className="font-medium text-sm break-words line-clamp-2">
+                                                                        {item.name}
+                                                                    </h3>
+
+                                                                    {item.type === 'folder' ? (
+                                                                        <p className="text-xs text-slate-500 mt-1">
+                                                                            {item.itemCount} item{item.itemCount !== 1 ? 's' : ''}
+                                                                        </p>
+                                                                    ) : (
+                                                                        <p className="text-xs text-slate-500 mt-1">
+                                                                            {formatFileSize(item.fileSize!)}
+                                                                        </p>
+                                                                    )}
+                                                                </div>
+
+                                                            </div>
+                                                        </CardContent>
+                                                    </Card>
+                                                ))}
+                                            </div>
+                                        ) : (
+                                            <div className="border rounded-lg overflow-hidden">
+                                                <Table>
+                                                    <TableHeader>
+                                                        <TableRow className="bg-slate-100">
+                                                            <TableHead className="w-12"></TableHead>
+                                                            <TableHead>Name</TableHead>
+                                                            <TableHead>Type</TableHead>
+                                                            <TableHead>Size</TableHead>
+                                                            <TableHead>Modified</TableHead>
+                                                        </TableRow>
+                                                    </TableHeader>
+                                                    <TableBody>
+                                                        {paginatedItems.map((item) => (
+                                                            <TableRow
+                                                                key={item.id}
+                                                                className="cursor-pointer hover:bg-slate-50 transition-colors"
+                                                                onDoubleClick={() => {
+                                                                    if (item.type === 'folder') {
+                                                                        const folder = item.originalData as Folder;
+                                                                        setCurrentFolderId(folder.id);
+                                                                    } else {
+                                                                        handleFilePreview(item.originalData as File);
+                                                                    }
+                                                                }}
+                                                                onClick={() => {
+                                                                    if (item.type === 'file') {
+                                                                        handleFilePreview(item.originalData as File);
+                                                                    }
+                                                                }}
+                                                                onContextMenu={(e) => handleContextMenu(e, item)}
+                                                            >
+                                                                <TableCell className="w-12">
+                                                                    {item.type === 'folder' ? (
+                                                                        <FolderIcon className="w-6 h-6 text-amber-500" />
+                                                                    ) : (
+                                                                        <FileThumbnail
+                                                                            file={item.originalData as File}
+                                                                            className="w-6 h-6"
+                                                                        />
+                                                                    )}
+                                                                </TableCell>
+                                                                <TableCell className="font-medium text-slate-900">
+                                                                    {item.name}
+                                                                </TableCell>
+                                                                <TableCell className="text-slate-600">
+                                                                    {item.type === 'folder' ? (
+                                                                        <span className="bg-amber-100 text-amber-800 px-2 py-1 rounded text-xs font-medium">
+                                                                            Folder
+                                                                        </span>
+                                                                    ) : (
+                                                                        <span className="text-sm">{item.fileType || 'File'}</span>
+                                                                    )}
+                                                                </TableCell>
+                                                                <TableCell className="text-slate-600">
+                                                                    {item.type === 'folder' ? (
+                                                                        <span className="text-sm">{item.itemCount} item{item.itemCount !== 1 ? 's' : ''}</span>
+                                                                    ) : (
+                                                                        <span className="text-sm">{formatFileSize(item.fileSize!)}</span>
+                                                                    )}
+                                                                </TableCell>
+                                                                <TableCell className="text-slate-500 text-sm">
+                                                                    {new Date(item.updatedAt).toLocaleDateString()}
+                                                                </TableCell>
+                                                            </TableRow>
+                                                        ))}
+                                                    </TableBody>
+                                                </Table>
+                                            </div>
+                                        )}
 
                                         {/* Pagination Controls */}
                                         {totalPages > 1 && (
@@ -862,4 +1039,4 @@ const TeacherDashboard: React.FC = () => {
     );
 };
 
-export default TeacherDashboard;
+export default TeacherDashboardPage;

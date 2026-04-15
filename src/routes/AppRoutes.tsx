@@ -4,8 +4,8 @@ import Register from "@/auth/Register";
 import { ProtectedRoute } from "@/routes/ProtectedRoutes";
 
 // pages
-import TeacherDashboard from "@/teacher/TeacherDashboard";
-import AdminDashboard from "@/admin/AdminDashboard";
+import TeacherDashboardPage from "@/pages/teacher/TeacherDashboardPage";
+import AdminDashboardPage from "@/pages/admin/AdminDashboardPage";
 
 const AppRoutes = () => {
     const routes = useRoutes([
@@ -18,7 +18,7 @@ const AppRoutes = () => {
             path: "/dashboard",
             element: (
                 <ProtectedRoute requireRole="Teacher">
-                    <TeacherDashboard />
+                    <TeacherDashboardPage />
                 </ProtectedRoute>
             ),
         },
@@ -26,7 +26,7 @@ const AppRoutes = () => {
             path: "/admin/dashboard",
             element: (
                 <ProtectedRoute requireRole="Principal">
-                    <AdminDashboard />
+                    <AdminDashboardPage />
                 </ProtectedRoute>
             ),
         },

@@ -1,5 +1,5 @@
 // src/utils/api.ts
-const BASE_URL = "https://www.rheycrystalconstructionservices.com/snl-sfrs/backend/public/api";
+const BASE_URL = "https://api-sfrs.slarenasitsolutions.com/public/api";
 
 interface ApiOptions extends RequestInit {
     body?: any;

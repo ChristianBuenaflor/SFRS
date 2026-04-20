@@ -11,6 +11,7 @@ interface ContextMenuProps {
     onDelete: (item: any) => void;
     onOpen: (item: any) => void;
     onShare: (item: any) => void;
+    onDetails: (item: any) => void;
     onClose: () => void;
 }
 
@@ -24,6 +25,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
     onDelete,
     onOpen,
     onShare,
+    onDetails,
     onClose,
 }) => {
     if (!visible || !item) return null;
@@ -83,6 +85,16 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4M12 4v12m0 0l-4-4m4 4l4-4" />
                 </svg>
                 Share
+            </button>
+
+            <button
+                className="w-full text-left px-4 py-2 hover:bg-gray-100 flex items-center gap-2 text-sm"
+                onClick={() => handleAction(() => onDetails(item))}
+            >
+                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                </svg>
+                Details
             </button>
 
             <div className="border-t border-gray-200 my-1"></div>

@@ -9,9 +9,10 @@ import { Input } from '@/components/ui/input';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Separator } from '@/components/ui/separator';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
-import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from '@/components/ui/breadcrumb';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { toast } from 'sonner';
+import { DetailsDialog } from "../../teacher/components/DetailsDialog";
+import { ContextMenu } from "../../teacher/components/ContextMenu";
 import {
     FileText,
     LogOut,
@@ -25,7 +26,6 @@ import {
     ChevronRight,
     Home,
     TrendingUp,
-    UserCircle2,
     Mail,
     Clock,
     Shield,
@@ -39,13 +39,36 @@ import {
     File as FileIcon,
     FileVideo,
     FileAudio,
-    Archive
+    Archive,
+    Grid3x3,
+    List,
+    ArrowUpDown,
 } from 'lucide-react';
+import {
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
+} from "@/components/ui/select";
 
-import type { User, Folder, File, PendingUsersResponse, ApprovalHistoryItem, ApprovalHistoryResponse, ApiResponse, RepositoryResponse } from '@/types/adminTypes'
+import type { User, Folder, File, PendingUsersResponse, ApprovalHistoryItem, ApprovalHistoryResponse, ApiResponse, RepositoryResponse, RepositoryItem } from '@/types/adminTypes'
 
 
 type ViewMode = 'pending' | 'history';
+
+interface ContextMenuState {
+    visible: boolean;
+    x: number;
+    y: number;
+    item: RepositoryItem | null;
+}
+
+interface PaginationState {
+    currentPage: number;
+    itemsPerPage: number;
+    totalItems: number;
+}
 
 const AdminDashboardPage: React.FC = () => {
     const navigate = useNavigate();
@@ -69,6 +92,24 @@ const AdminDashboardPage: React.FC = () => {
     const [previewFile, setPreviewFile] = useState<File | null>(null);
     const [isPreviewOpen, setIsPreviewOpen] = useState(false);
     const [isLoadingPreview, setIsLoadingPreview] = useState(false);
+
+    // New states for enhanced functionality
+    const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
+    const [sortBy, setSortBy] = useState<"name" | "date" | "size" | "type">("name");
+    const [sortOrder, setSortOrder] = useState<"asc" | "desc">("asc");
+    const [contextMenu, setContextMenu] = useState<ContextMenuState>({
+        visible: false,
+        x: 0,
+        y: 0,
+        item: null,
+    });
+    const [detailsDialogOpen, setDetailsDialogOpen] = useState<boolean>(false);
+    const [itemWithDetails, setItemWithDetails] = useState<RepositoryItem | null>(null);
+    const [pagination, setPagination] = useState<PaginationState>({
+        currentPage: 1,
+        itemsPerPage: 20,
+        totalItems: 0,
+    });
 
     const principalService = {
         async viewAllRepositories(search?: string): Promise<RepositoryResponse> {
@@ -353,16 +394,23 @@ const AdminDashboardPage: React.FC = () => {
         fetchPendingUsers();
     }, []);
 
-    const handleSearch = (query: string) => {
-        setSearchQuery(query);
-        fetchRepositories(query);
-    };
-
     useEffect(() => {
         if (activeTab === 'approvals' && approvalView === 'history') {
             fetchApprovalHistory();
         }
     }, [activeTab, approvalView]);
+
+    // Close context menu when clicking outside
+    useEffect(() => {
+        const handleClickOutside = () => {
+            setContextMenu({ visible: false, x: 0, y: 0, item: null });
+        };
+
+        document.addEventListener("click", handleClickOutside);
+        return () => {
+            document.removeEventListener("click", handleClickOutside);
+        };
+    }, []);
 
     const handleApprove = async (id: number) => {
         setProcessingAdminId(id);
@@ -502,6 +550,102 @@ const AdminDashboardPage: React.FC = () => {
         return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
     };
 
+    // Helper function to apply filtering and sorting
+    const applyFilterAndSort = (items: RepositoryItem[]): RepositoryItem[] => {
+        let filtered = items;
+
+        // Apply search filter
+        if (searchQuery.trim()) {
+            const term = searchQuery.toLowerCase();
+            filtered = items.filter((item) => item.name.toLowerCase().includes(term));
+        }
+
+        // Apply sorting
+        const sorted = [...filtered].sort((a, b) => {
+            let compareValue = 0;
+
+            switch (sortBy) {
+                case "name":
+                    compareValue = a.name.localeCompare(b.name);
+                    break;
+                case "date":
+                    compareValue =
+                        new Date(a.updatedAt).getTime() - new Date(b.updatedAt).getTime();
+                    break;
+                case "size":
+                    const aSize = a.fileSize || 0;
+                    const bSize = b.fileSize || 0;
+                    compareValue = aSize - bSize;
+                    break;
+                case "type":
+                    const aType = a.type === "folder" ? "folder" : a.fileType || "";
+                    const bType = b.type === "folder" ? "folder" : b.fileType || "";
+                    compareValue = aType.localeCompare(bType);
+                    break;
+            }
+
+            return sortOrder === "asc" ? compareValue : -compareValue;
+        });
+
+        return sorted;
+    };
+
+    // Convert file/folder to RepositoryItem
+    const fileToRepositoryItem = (file: File): RepositoryItem => {
+        return {
+            id: `file-${file.id}`,
+            type: "file",
+            name: file.file_name,
+            createdAt: file.created_at,
+            updatedAt: file.updated_at,
+            fileType: file.file_type,
+            fileSize: file.file_size,
+            url: file.file_url,
+            originalData: file,
+        };
+    };
+
+    const folderToRepositoryItem = (folder: Folder): RepositoryItem => {
+        return {
+            id: `folder-${folder.id}`,
+            type: "folder",
+            name: folder.folder_name,
+            createdAt: folder.created_at || "",
+            updatedAt: folder.updated_at || "",
+            itemCount: (folder.children?.length || 0) + (folder.files?.length || 0),
+            url: folder.folder_url,
+            originalData: folder,
+        };
+    };
+
+    const handleContextMenu = (event: React.MouseEvent, item: RepositoryItem): void => {
+        event.preventDefault();
+        setContextMenu({
+            visible: true,
+            x: event.clientX,
+            y: event.clientY,
+            item,
+        });
+    };
+
+    const handleDetails = (item: RepositoryItem): void => {
+        setItemWithDetails(item);
+        setDetailsDialogOpen(true);
+        setContextMenu({ visible: false, x: 0, y: 0, item: null });
+    };
+
+    const handlePageChange = (newPage: number): void => {
+        setPagination((prev) => ({ ...prev, currentPage: newPage }));
+    };
+
+    const handleItemsPerPageChange = (newItemsPerPage: number): void => {
+        setPagination((prev) => ({
+            ...prev,
+            itemsPerPage: newItemsPerPage,
+            currentPage: 1,
+        }));
+    };
+
     // Get unique teachers with their data
     const teachers = Array.from(
         new Map(
@@ -595,11 +739,6 @@ const AdminDashboardPage: React.FC = () => {
         return name.split(' ').map(n => n[0]).join('').toUpperCase();
     };
 
-    // Filter for search
-    const filteredFolders = getCurrentFolders().filter(folder => folder.folder_name?.toLowerCase().includes(searchQuery.toLowerCase()));
-
-    const filteredFiles = getCurrentFiles().filter(file => file.file_name.toLowerCase().includes(searchQuery.toLowerCase()));
-
     // Statistics
     const totalFiles = files.length + folders.reduce((total, folder) => {
         return total + (folder.files?.length || 0) + (folder.children?.reduce((childTotal, child) => {
@@ -623,11 +762,6 @@ const AdminDashboardPage: React.FC = () => {
         item.action === 'rejected' &&
         new Date(item.created_at).getMonth() === new Date().getMonth()
     ).length;
-
-    const currentFolders = filteredFolders;
-    const currentFiles = filteredFiles;
-    const breadcrumbPath = getBreadcrumbPath();
-    const selectedTeacher = teachers.find(t => t.id === selectedTeacherId);
 
     return (
         <div className="min-h-screen bg-slate-50">
@@ -1287,54 +1421,6 @@ const AdminDashboardPage: React.FC = () => {
                     ) : (
                         // File Explorer Content
                         <>
-                            {/* Toolbar */}
-                            <div className="p-4 bg-white border-b space-y-3">
-                                {/* Breadcrumb */}
-                                <Breadcrumb>
-                                    <BreadcrumbList>
-                                        <BreadcrumbItem>
-                                            <BreadcrumbLink
-                                                onClick={() => setCurrentFolderId(null)}
-                                                className="flex items-center gap-1 cursor-pointer hover:text-blue-600"
-                                            >
-                                                <UserCircle2 className="w-4 h-4" />
-                                                {selectedTeacher?.name}
-                                            </BreadcrumbLink>
-                                        </BreadcrumbItem>
-                                        {breadcrumbPath.map((folder, index) => (
-                                            <React.Fragment key={folder.id}>
-                                                <BreadcrumbSeparator>
-                                                    <ChevronRight className="w-4 h-4" />
-                                                </BreadcrumbSeparator>
-                                                <BreadcrumbItem>
-                                                    {index === breadcrumbPath.length - 1 ? (
-                                                        <BreadcrumbPage>{folder.folder_name}</BreadcrumbPage>
-                                                    ) : (
-                                                        <BreadcrumbLink
-                                                            onClick={() => setCurrentFolderId(folder.id!)}
-                                                            className="cursor-pointer hover:text-blue-600"
-                                                        >
-                                                            {folder.folder_name}
-                                                        </BreadcrumbLink>
-                                                    )}
-                                                </BreadcrumbItem>
-                                            </React.Fragment>
-                                        ))}
-                                    </BreadcrumbList>
-                                </Breadcrumb>
-
-                                {/* Search */}
-                                <div className="relative">
-                                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-                                    <Input
-                                        placeholder="Search files and folders..."
-                                        value={searchQuery}
-                                        onChange={(e) => handleSearch(e.target.value)}
-                                        className="pl-9"
-                                    />
-                                </div>
-                            </div>
-
                             {/* File/Folder List */}
                             <div className="flex-1 overflow-auto p-6">
                                 {isLoadingFiles || isLoadingFolders ? (
@@ -1343,98 +1429,333 @@ const AdminDashboardPage: React.FC = () => {
                                     </div>
                                 ) : (
                                     <div className="space-y-6 max-w-6xl mx-auto">
-                                        {/* Folders Grid */}
-                                        {currentFolders.length > 0 && (
-                                            <div>
-                                                <h3 className="text-sm text-slate-500 mb-3 flex items-center gap-2">
-                                                    <FolderIcon className="w-4 h-4" />
-                                                    Folders
-                                                </h3>
-                                                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3">
-                                                    {currentFolders.map((folder) => (
-                                                        <button
-                                                            key={folder.id}
-                                                            onDoubleClick={() => setCurrentFolderId(folder.id!)}
-                                                            className="group relative border rounded-lg p-4 hover:border-blue-500 hover:bg-blue-50 transition-all cursor-pointer"
-                                                        >
-                                                            <div className="flex flex-col items-center gap-2">
-                                                                <FolderIcon className="w-12 h-12 text-amber-500" />
-                                                                <span className="text-sm text-center break-words w-full">
-                                                                    {folder.folder_name}
-                                                                </span>
-                                                            </div>
-                                                        </button>
-                                                    ))}
+                                        {/* View Controls and Search */}
+                                        <div className="flex items-center justify-between gap-3 flex-wrap">
+                                            <div className="flex-1 min-w-48">
+                                                <div className="relative">
+                                                    <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 w-4 h-4 text-slate-400" />
+                                                    <Input
+                                                        placeholder="Search files and folders..."
+                                                        value={searchQuery}
+                                                        onChange={(e) => {
+                                                            setSearchQuery(e.target.value);
+                                                            setPagination((prev) => ({
+                                                                ...prev,
+                                                                currentPage: 1,
+                                                            }));
+                                                        }}
+                                                        className="pl-10"
+                                                    />
                                                 </div>
                                             </div>
-                                        )}
+                                            <div className="flex gap-2">
+                                                <div className="flex gap-1 border rounded-lg p-1 bg-slate-100">
+                                                    <Button
+                                                        variant={viewMode === "grid" ? "default" : "ghost"}
+                                                        size="sm"
+                                                        onClick={() => setViewMode("grid")}
+                                                        title="Grid View"
+                                                    >
+                                                        <Grid3x3 className="w-4 h-4" />
+                                                    </Button>
+                                                    <Button
+                                                        variant={viewMode === "list" ? "default" : "ghost"}
+                                                        size="sm"
+                                                        onClick={() => setViewMode("list")}
+                                                        title="List View"
+                                                    >
+                                                        <List className="w-4 h-4" />
+                                                    </Button>
+                                                </div>
+                                                <Select
+                                                    value={sortBy}
+                                                    onValueChange={(value) => setSortBy(value as any)}
+                                                >
+                                                    <SelectTrigger className="text-sm border rounded-md px-3 py-2 bg-white w-40">
+                                                        <SelectValue placeholder="Sort By" />
+                                                    </SelectTrigger>
+                                                    <SelectContent>
+                                                        <SelectItem value="name">Sort by Name</SelectItem>
+                                                        <SelectItem value="date">Sort by Date</SelectItem>
+                                                        <SelectItem value="size">Sort by Size</SelectItem>
+                                                        <SelectItem value="type">Sort by Type</SelectItem>
+                                                    </SelectContent>
+                                                </Select>
+                                                <Button
+                                                    variant="outline"
+                                                    size="sm"
+                                                    onClick={() =>
+                                                        setSortOrder(sortOrder === "asc" ? "desc" : "asc")
+                                                    }
+                                                    title={`Sort ${sortOrder === "asc" ? "Descending" : "Ascending"}`}
+                                                >
+                                                    <ArrowUpDown className="w-4 h-4" />
+                                                </Button>
+                                            </div>
+                                        </div>
 
-                                        {/* Files List */}
-                                        {currentFiles.length > 0 && (
-                                            <div>
-                                                <h3 className="text-sm text-slate-500 mb-3 flex items-center gap-2">
-                                                    <FileText className="w-4 h-4" />
-                                                    Files
-                                                </h3>
-                                                <div className="border rounded-lg overflow-hidden bg-white">
-                                                    <Table>
-                                                        <TableHeader>
-                                                            <TableRow>
-                                                                <TableHead>File Name</TableHead>
-                                                                <TableHead>Type</TableHead>
-                                                                <TableHead>Size</TableHead>
-                                                                <TableHead>Uploaded</TableHead>
-                                                                <TableHead className="text-right">Actions</TableHead>
-                                                            </TableRow>
-                                                        </TableHeader>
-                                                        <TableBody>
-                                                            {currentFiles.map((file) => (
-                                                                <TableRow key={file.id}>
-                                                                    <TableCell className="flex items-center gap-2">
-                                                                        {getFileIcon(file.file_type)}
-                                                                        {file.file_name}
-                                                                    </TableCell>
-                                                                    <TableCell>{file.file_type}</TableCell>
-                                                                    <TableCell>{formatFileSize(file.file_size)}</TableCell>
-                                                                    <TableCell>{formatDate(file.created_at)}</TableCell>
-                                                                    <TableCell className="text-right">
-                                                                        <div className="flex justify-end gap-2">
-                                                                            {isPreviewable(file.file_type) && (
-                                                                                <Button
-                                                                                    size="sm"
-                                                                                    variant="outline"
-                                                                                    onClick={() => handlePreviewFile(file)}
-                                                                                    title="Preview File"
+                                        {/* Items List */}
+                                        {(() => {
+                                            const items: RepositoryItem[] = [];
+                                            
+                                            // Add current folders
+                                            const currentFolders = getCurrentFolders();
+                                            currentFolders.forEach(folder => {
+                                                items.push(folderToRepositoryItem(folder));
+                                            });
+                                            
+                                            // Add current files
+                                            const currentFiles = getCurrentFiles();
+                                            currentFiles.forEach(file => {
+                                                items.push(fileToRepositoryItem(file));
+                                            });
+                                            
+                                            // Apply filtering and sorting
+                                            const processedItems = applyFilterAndSort(items);
+                                            
+                                            // Pagination
+                                            const startIndex = (pagination.currentPage - 1) * pagination.itemsPerPage;
+                                            const endIndex = startIndex + pagination.itemsPerPage;
+                                            const paginatedItems = processedItems.slice(startIndex, endIndex);
+                                            const totalPages = Math.ceil(processedItems.length / pagination.itemsPerPage);
+
+                                            return (
+                                                <>
+                                                    {paginatedItems.length > 0 ? (
+                                                        <>
+                                                            {viewMode === "grid" ? (
+                                                                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
+                                                                    {paginatedItems.map((item) => (
+                                                                        <Card
+                                                                            key={item.id}
+                                                                            className="group relative cursor-pointer transition-all hover:shadow-md"
+                                                                            onDoubleClick={() => {
+                                                                                if (item.type === "folder") {
+                                                                                    const folder = item.originalData as Folder;
+                                                                                    setCurrentFolderId(folder.id!);
+                                                                                } else {
+                                                                                    const file = item.originalData as File;
+                                                                                    handlePreviewFile(file);
+                                                                                }
+                                                                            }}
+                                                                            onClick={() => {
+                                                                                if (item.type === "file") {
+                                                                                    const file = item.originalData as File;
+                                                                                    handlePreviewFile(file);
+                                                                                }
+                                                                            }}
+                                                                            onContextMenu={(e) => handleContextMenu(e, item)}
+                                                                        >
+                                                                            <CardContent className="p-4">
+                                                                                <div className="flex flex-col items-center gap-3 text-center">
+                                                                                    {item.type === "folder" ? (
+                                                                                        <FolderIcon className="w-12 h-12 text-amber-500" />
+                                                                                    ) : (
+                                                                                        <div className="w-12 h-12 flex items-center justify-center">
+                                                                                            {getFileIcon(item.fileType || "")}
+                                                                                        </div>
+                                                                                    )}
+
+                                                                                    <div className="w-full">
+                                                                                        <h3 className="font-medium text-sm break-words line-clamp-2">
+                                                                                            {item.name}
+                                                                                        </h3>
+
+                                                                                        {item.type === "folder" ? (
+                                                                                            <p className="text-xs text-slate-500 mt-1">
+                                                                                                {item.itemCount} item
+                                                                                                {item.itemCount !== 1 ? "s" : ""}
+                                                                                            </p>
+                                                                                        ) : (
+                                                                                            <p className="text-xs text-slate-500 mt-1">
+                                                                                                {formatFileSize(item.fileSize!)}
+                                                                                            </p>
+                                                                                        )}
+                                                                                    </div>
+                                                                                </div>
+                                                                            </CardContent>
+                                                                        </Card>
+                                                                    ))}
+                                                                </div>
+                                                            ) : (
+                                                                <div className="border rounded-lg overflow-hidden">
+                                                                    <Table>
+                                                                        <TableHeader>
+                                                                            <TableRow className="bg-slate-100">
+                                                                                <TableHead className="w-12"></TableHead>
+                                                                                <TableHead>Name</TableHead>
+                                                                                <TableHead>Type</TableHead>
+                                                                                <TableHead>Size</TableHead>
+                                                                                <TableHead>Modified</TableHead>
+                                                                                <TableHead className="text-right">Actions</TableHead>
+                                                                            </TableRow>
+                                                                        </TableHeader>
+                                                                        <TableBody>
+                                                                            {paginatedItems.map((item) => (
+                                                                                <TableRow
+                                                                                    key={item.id}
+                                                                                    className="cursor-pointer hover:bg-slate-50 transition-colors"
+                                                                                    onDoubleClick={() => {
+                                                                                        if (item.type === "folder") {
+                                                                                            const folder = item.originalData as Folder;
+                                                                                            setCurrentFolderId(folder.id!);
+                                                                                        } else {
+                                                                                            const file = item.originalData as File;
+                                                                                            handlePreviewFile(file);
+                                                                                        }
+                                                                                    }}
+                                                                                    onClick={() => {
+                                                                                        if (item.type === "file") {
+                                                                                            const file = item.originalData as File;
+                                                                                            handlePreviewFile(file);
+                                                                                        }
+                                                                                    }}
+                                                                                    onContextMenu={(e) =>
+                                                                                        handleContextMenu(e, item)
+                                                                                    }
                                                                                 >
-                                                                                    <Eye className="w-4 h-4" />
-                                                                                </Button>
-                                                                            )}
-                                                                            <Button
-                                                                                size="sm"
-                                                                                variant="outline"
-                                                                                onClick={() => handleDownloadFile(file)}
-                                                                                title="Download File"
-                                                                            >
-                                                                                <Download className="w-4 h-4" />
-                                                                            </Button>
-                                                                        </div>
-                                                                    </TableCell>
-                                                                </TableRow>
-                                                            ))}
-                                                        </TableBody>
-                                                    </Table>
-                                                </div>
-                                            </div>
-                                        )}
+                                                                                    <TableCell className="w-12">
+                                                                                        {item.type === "folder" ? (
+                                                                                            <FolderIcon className="w-6 h-6 text-amber-500" />
+                                                                                        ) : (
+                                                                                            <div>
+                                                                                                {getFileIcon(item.fileType || "")}
+                                                                                            </div>
+                                                                                        )}
+                                                                                    </TableCell>
+                                                                                    <TableCell className="font-medium text-slate-900">
+                                                                                        {item.name}
+                                                                                    </TableCell>
+                                                                                    <TableCell className="text-slate-600">
+                                                                                        {item.type === "folder" ? (
+                                                                                            <span className="bg-amber-100 text-amber-800 px-2 py-1 rounded text-xs font-medium">
+                                                                                                Folder
+                                                                                            </span>
+                                                                                        ) : (
+                                                                                            <span className="text-sm">
+                                                                                                {item.fileType || "File"}
+                                                                                            </span>
+                                                                                        )}
+                                                                                    </TableCell>
+                                                                                    <TableCell className="text-slate-600">
+                                                                                        {item.type === "folder" ? (
+                                                                                            <span className="text-sm">
+                                                                                                {item.itemCount} item
+                                                                                                {item.itemCount !== 1 ? "s" : ""}
+                                                                                            </span>
+                                                                                        ) : (
+                                                                                            <span className="text-sm">
+                                                                                                {formatFileSize(item.fileSize!)}
+                                                                                            </span>
+                                                                                        )}
+                                                                                    </TableCell>
+                                                                                    <TableCell className="text-slate-500 text-sm">
+                                                                                        {new Date(
+                                                                                            item.updatedAt,
+                                                                                        ).toLocaleDateString()}
+                                                                                    </TableCell>
+                                                                                    <TableCell className="text-right">
+                                                                                        <div className="flex justify-end gap-2">
+                                                                                            {item.type === "file" && isPreviewable((item.originalData as File).file_type) && (
+                                                                                                <Button
+                                                                                                    size="sm"
+                                                                                                    variant="outline"
+                                                                                                    onClick={(e) => {
+                                                                                                        e.stopPropagation();
+                                                                                                        handlePreviewFile(item.originalData as File);
+                                                                                                    }}
+                                                                                                    title="Preview File"
+                                                                                                >
+                                                                                                    <Eye className="w-4 h-4" />
+                                                                                                </Button>
+                                                                                            )}
+                                                                                            {item.type === "file" && (
+                                                                                                <Button
+                                                                                                    size="sm"
+                                                                                                    variant="outline"
+                                                                                                    onClick={(e) => {
+                                                                                                        e.stopPropagation();
+                                                                                                        handleDownloadFile(item.originalData as File);
+                                                                                                    }}
+                                                                                                    title="Download File"
+                                                                                                >
+                                                                                                    <Download className="w-4 h-4" />
+                                                                                                </Button>
+                                                                                            )}
+                                                                                        </div>
+                                                                                    </TableCell>
+                                                                                </TableRow>
+                                                                            ))}
+                                                                        </TableBody>
+                                                                    </Table>
+                                                                </div>
+                                                            )}
 
-                                        {/* Empty State */}
-                                        {currentFolders.length === 0 && currentFiles.length === 0 && (
-                                            <div className="text-center py-16">
-                                                <FolderOpen className="w-16 h-16 text-slate-300 mx-auto mb-4" />
-                                                <p className="text-slate-600 mb-2">This folder is empty</p>
-                                                <p className="text-sm text-slate-500">No files or folders to display</p>
-                                            </div>
-                                        )}
+                                                            {/* Pagination Controls */}
+                                                            {totalPages > 1 && (
+                                                                <div className="flex items-center justify-between pt-4 border-t">
+                                                                    <div className="flex items-center gap-2">
+                                                                        <span className="text-sm text-slate-600">
+                                                                            Items per page:
+                                                                        </span>
+                                                                        <select
+                                                                            value={pagination.itemsPerPage}
+                                                                            onChange={(e) =>
+                                                                                handleItemsPerPageChange(Number(e.target.value))
+                                                                            }
+                                                                            className="text-sm border rounded px-2 py-1"
+                                                                        >
+                                                                            <option value={10}>10</option>
+                                                                            <option value={20}>20</option>
+                                                                            <option value={50}>50</option>
+                                                                            <option value={100}>100</option>
+                                                                        </select>
+                                                                    </div>
+
+                                                                    <div className="flex items-center gap-2">
+                                                                        <Button
+                                                                            variant="outline"
+                                                                            size="sm"
+                                                                            disabled={pagination.currentPage === 1}
+                                                                            onClick={() =>
+                                                                                handlePageChange(pagination.currentPage - 1)
+                                                                            }
+                                                                        >
+                                                                            ← Previous
+                                                                        </Button>
+
+                                                                        <span className="text-sm text-slate-600">
+                                                                            Page {pagination.currentPage} of {totalPages}
+                                                                        </span>
+
+                                                                        <Button
+                                                                            variant="outline"
+                                                                            size="sm"
+                                                                            disabled={pagination.currentPage === totalPages}
+                                                                            onClick={() =>
+                                                                                handlePageChange(pagination.currentPage + 1)
+                                                                            }
+                                                                        >
+                                                                            Next →
+                                                                        </Button>
+                                                                    </div>
+                                                                </div>
+                                                            )}
+                                                        </>
+                                                    ) : (
+                                                        <div className="text-center py-16">
+                                                            <FolderOpen className="w-16 h-16 text-slate-300 mx-auto mb-4" />
+                                                            <p className="text-slate-600 mb-2">
+                                                                {searchQuery ? "No matching files or folders" : "This folder is empty"}
+                                                            </p>
+                                                            <p className="text-sm text-slate-500">
+                                                                {searchQuery ? "Try a different search term" : "No files or folders to display"}
+                                                            </p>
+                                                        </div>
+                                                    )}
+                                                </>
+                                            );
+                                        })()}
                                     </div>
                                 )}
                             </div>
@@ -1443,7 +1764,47 @@ const AdminDashboardPage: React.FC = () => {
                 </main>
             </div>
 
-            {/* File Preview Dialog */}
+            {/* Context Menu */}
+            <ContextMenu
+                visible={contextMenu.visible}
+                x={contextMenu.x}
+                y={contextMenu.y}
+                item={contextMenu.item}
+                onRename={() => {
+                    setContextMenu({ visible: false, x: 0, y: 0, item: null });
+                }}
+                onDownload={(item) => {
+                    if (item.type === "file") {
+                        handleDownloadFile(item.originalData as File);
+                    }
+                }}
+                onDelete={() => {
+                    setContextMenu({ visible: false, x: 0, y: 0, item: null });
+                }}
+                onShare={() => {
+                    setContextMenu({ visible: false, x: 0, y: 0, item: null });
+                }}
+                onDetails={handleDetails}
+                onOpen={(item) => {
+                    if (item.type === "folder") {
+                        const folder = item.originalData as Folder;
+                        setCurrentFolderId(folder.id!);
+                    } else {
+                        const file = item.originalData as File;
+                        handlePreviewFile(file);
+                    }
+                }}
+                onClose={() =>
+                    setContextMenu({ visible: false, x: 0, y: 0, item: null })
+                }
+            />
+
+            {/* Details Dialog */}
+            <DetailsDialog
+                open={detailsDialogOpen}
+                onOpenChange={setDetailsDialogOpen}
+                item={itemWithDetails}
+            />
             <Dialog open={isPreviewOpen} onOpenChange={handleClosePreview}>
                 <DialogContent className="max-w-4xl max-h-[90vh]">
                     <DialogHeader>

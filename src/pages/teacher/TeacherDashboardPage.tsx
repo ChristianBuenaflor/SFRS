@@ -16,6 +16,7 @@ import { FileUploadDialog } from "../../teacher/components/FileUploadDialog";
 import { CreateFolderDialog } from "../../teacher/components/CreateFolderDialog";
 import { FilePreviewDialog } from "../../teacher/components/FilePreviewDialog";
 import { RenameDialog } from "../../teacher/components/RenameDialog";
+import { DetailsDialog } from "../../teacher/components/DetailsDialog";
 import { ContextMenu } from "../../teacher/components/ContextMenu";
 import { Button } from "@/components/ui/button";
 import { FileThumbnail } from "../../teacher/components/FileThumbnail";
@@ -67,7 +68,6 @@ import {
   Search,
   ArrowUpDown,
   Plus,
-  Share2,
 } from "lucide-react";
 import {
   Select,
@@ -106,6 +106,8 @@ const TeacherDashboardPage: React.FC = () => {
   });
   const [renameDialogOpen, setRenameDialogOpen] = useState<boolean>(false);
   const [itemToRename, setItemToRename] = useState<RepositoryItem | null>(null);
+  const [detailsDialogOpen, setDetailsDialogOpen] = useState<boolean>(false);
+  const [itemWithDetails, setItemWithDetails] = useState<RepositoryItem | null>(null);
   const [pagination, setPagination] = useState<PaginationState>({
     currentPage: 1,
     itemsPerPage: 20,
@@ -487,6 +489,12 @@ const TeacherDashboardPage: React.FC = () => {
   const handleRename = (item: RepositoryItem): void => {
     setItemToRename(item);
     setRenameDialogOpen(true);
+    setContextMenu({ visible: false, x: 0, y: 0, item: null });
+  };
+
+  const handleDetails = (item: RepositoryItem): void => {
+    setItemWithDetails(item);
+    setDetailsDialogOpen(true);
     setContextMenu({ visible: false, x: 0, y: 0, item: null });
   };
 
@@ -1313,6 +1321,13 @@ const TeacherDashboardPage: React.FC = () => {
         onRename={handleRenameSubmit}
       />
 
+      {/* Details Dialog */}
+      <DetailsDialog
+        open={detailsDialogOpen}
+        onOpenChange={setDetailsDialogOpen}
+        item={itemWithDetails}
+      />
+
       {/* Share Dialog */}
       <Dialog open={shareDialogOpen} onOpenChange={setShareDialogOpen}>
         <DialogContent className="sm:max-w-[425px]">
@@ -1387,6 +1402,7 @@ const TeacherDashboardPage: React.FC = () => {
         }}
         onDelete={handleDelete}
         onShare={handleShare}
+        onDetails={handleDetails}
         onOpen={(item) => {
           if (item.type === "folder") {
             const folder = item.originalData as Folder;

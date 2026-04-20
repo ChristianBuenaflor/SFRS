@@ -73,3 +73,16 @@ export interface ApiResponse {
     message: string;
     data?: any;
 }
+
+export interface RepositoryItem {
+    id: string;
+    type: 'folder' | 'file';
+    name: string;
+    createdAt: string;
+    updatedAt: string;
+    itemCount?: number;
+    fileType?: string;
+    fileSize?: number;
+    url?: string;
+    originalData: Folder | File;
+}

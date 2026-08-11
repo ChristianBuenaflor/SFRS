@@ -707,33 +707,6 @@ const AdminDashboardPage: React.FC = () => {
         }
     };
 
-    // Get breadcrumb path
-    const getBreadcrumbPath = (): Folder[] => {
-        const path: Folder[] = [];
-
-        const findPath = (folders: Folder[], targetId: number | null, currentPath: Folder[]): boolean => {
-            for (const folder of folders) {
-                const newPath = [...currentPath, folder];
-                if (folder.id === targetId) {
-                    path.push(...newPath);
-                    return true;
-                }
-                if (folder.children && folder.children.length > 0) {
-                    if (findPath(folder.children, targetId, newPath)) {
-                        return true;
-                    }
-                }
-            }
-            return false;
-        };
-
-        if (currentFolderId !== null) {
-            findPath(folders, currentFolderId, []);
-        }
-
-        return path;
-    };
-
     // Get initials for avatar
     const getInitials = (name: string) => {
         return name.split(' ').map(n => n[0]).join('').toUpperCase();
@@ -767,17 +740,17 @@ const AdminDashboardPage: React.FC = () => {
         <div className="min-h-screen bg-slate-50">
             {/* Header */}
             <header className="bg-white border-b sticky top-0 z-10">
-                <div className="px-4 sm:px-6 lg:px-8 py-4 flex items-center justify-between">
-                    <div className="flex items-center gap-3">
-                        <div className="w-10 h-10 bg-gradient-to-br from-blue-600 to-blue-700 rounded-lg flex items-center justify-center shadow-sm">
+                <div className="px-3 sm:px-6 lg:px-8 py-3 sm:py-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="flex items-center gap-3 min-w-0">
+                        <div className="w-10 h-10 bg-gradient-to-br from-blue-600 to-blue-700 rounded-lg flex items-center justify-center shadow-sm flex-shrink-0">
                             <FileText className="w-5 h-5 text-white" />
                         </div>
-                        <div>
-                            <h1 className="text-slate-900">Principal Dashboard</h1>
-                            <p className="text-sm text-slate-600">{Users?.name}</p>
+                        <div className="min-w-0">
+                            <h1 className="text-slate-900 text-base sm:text-lg">Principal Dashboard</h1>
+                            <p className="text-xs sm:text-sm text-slate-600 truncate">{Users?.name}</p>
                         </div>
                     </div>
-                    <Button variant="outline" onClick={handleLogout}>
+                    <Button variant="outline" onClick={handleLogout} className="w-full sm:w-auto">
                         <LogOut className="w-4 h-4 mr-2" />
                         Logout
                     </Button>
@@ -785,9 +758,9 @@ const AdminDashboardPage: React.FC = () => {
             </header>
 
             {/* Main Content */}
-            <div className="flex h-[calc(100vh-73px)]">
+            <div className="flex flex-col lg:flex-row min-h-[calc(100vh-73px)]">
                 {/* Sidebar */}
-                <aside className="w-64 bg-white border-r flex flex-col">
+                <aside className="w-full bg-white border-b lg:w-72 lg:border-b-0 lg:border-r flex flex-col">
                     <div className="p-4 border-b">
                         <h2 className="text-sm text-slate-500 mb-3">Navigation</h2>
                         <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
@@ -994,7 +967,7 @@ const AdminDashboardPage: React.FC = () => {
                 </aside>
 
                 {/* Main Content Area */}
-                <main className="flex-1 flex flex-col overflow-hidden">
+                <main className="flex-1 min-w-0 flex flex-col overflow-hidden">
                     {activeTab === 'approvals' ? (
                         // Approvals Main View
                         <div className="flex-1 overflow-auto">

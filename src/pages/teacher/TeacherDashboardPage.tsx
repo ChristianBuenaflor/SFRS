@@ -79,7 +79,9 @@ import {
 
 import api from "@/lib/api";
 
-const TeacherDashboardPage: React.FC = () => {
+const TeacherDashboardPage: React.FC<{ embedded?: boolean }> = ({
+  embedded = false,
+}) => {
   const navigate = useNavigate();
   const user: User = JSON.parse(localStorage.getItem("user") || "{}");
   const containerRef = useRef<HTMLDivElement>(null);
@@ -847,7 +849,7 @@ const TeacherDashboardPage: React.FC = () => {
 
   return (
     <div
-      className="min-h-screen bg-slate-50"
+      className={embedded ? "min-h-full bg-slate-50" : "min-h-screen bg-slate-50"}
       ref={containerRef}
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
@@ -877,30 +879,61 @@ const TeacherDashboardPage: React.FC = () => {
           </div>
         </div>
       )}
-      {/* Header */}
-      <header className="fixed top-0 w-full z-50 bg-white border-b">
-        <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-3 sm:py-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 bg-blue-600 rounded-full flex items-center justify-center flex-shrink-0">
-              <FileText className="w-5 h-5 text-white" />
+      {!embedded && (
+        <header className="fixed top-0 z-50 w-full border-b bg-white">
+          <div className="mx-auto flex max-w-7xl flex-col gap-3 px-3 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-6 sm:py-4 lg:px-8">
+            <div className="flex min-w-0 items-center gap-3">
+              <div className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full bg-blue-600">
+                <FileText className="w-5 h-5 text-white" />
+              </div>
+              <div className="min-w-0">
+                <h1 className="text-base text-slate-900 sm:text-lg">File Repository</h1>
+                <p className="truncate text-xs text-slate-600 sm:text-sm">
+                  Welcome, {user?.full_name || user?.name || "Teacher"}
+                </p>
+              </div>
             </div>
-            <div className="min-w-0">
-              <h1 className="text-slate-900 text-base sm:text-lg">File Repository</h1>
-              <p className="text-xs sm:text-sm text-slate-600 truncate">
-                Welcome, {user?.full_name || user?.name || "Teacher"}
-              </p>
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <Button
+                variant="outline"
+                onClick={() => navigate("/recent-files")}
+                className="min-h-11 px-2 sm:px-4"
+                aria-label="Recent Files"
+              >
+                <FileText aria-hidden="true" className="h-4 w-4 sm:mr-2" />
+                <span className="hidden sm:inline">Recent Files</span>
+              </Button>
+              <Button
+                variant="outline"
+                onClick={() => navigate("/resources")}
+                className="min-h-11 px-2 sm:px-4"
+                aria-label="Repository Guide"
+              >
+                <FolderPlus aria-hidden="true" className="h-4 w-4 sm:mr-2" />
+                <span className="hidden sm:inline">Repository Guide</span>
+              </Button>
+              <Button
+                variant="outline"
+                onClick={handleLogout}
+                className="min-h-11 px-2 sm:px-4"
+                aria-label="Log Out"
+              >
+                <LogOut aria-hidden="true" className="h-4 w-4 sm:mr-2" />
+                <span className="hidden sm:inline">Log Out</span>
+              </Button>
             </div>
           </div>
-          <Button variant="outline" onClick={handleLogout} className="w-full sm:w-auto">
-            <LogOut className="w-4 h-4 mr-2" />
-            Logout
-          </Button>
-        </div>
-      </header>
+        </header>
+      )}
 
-      {/* Main Content */}
-      <main className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 mt-24 sm:mt-20 py-6 sm:py-8">
-        <Card className="min-h-[400px] mx-auto h-auto sm:h-[calc(115vh-300px)]">
+      <main
+        className={
+          embedded
+            ? "mx-auto max-w-7xl px-3 py-6 sm:px-6 sm:py-8 lg:px-8"
+            : "mx-auto mt-24 max-w-7xl px-3 py-6 sm:mt-20 sm:px-6 sm:py-8 lg:px-8"
+        }
+      >
+        <Card className={`min-h-[400px] mx-auto ${embedded ? "h-[calc(115vh-300px)]" : "h-auto sm:h-[calc(115vh-300px)]"}`}>
           <CardHeader>
             <div className="flex items-center justify-between mb-4">
               <div className="flex-1">
@@ -935,13 +968,20 @@ const TeacherDashboardPage: React.FC = () => {
             <Breadcrumb>
               <BreadcrumbList>
                 <BreadcrumbItem>
-                  <BreadcrumbLink
-                    onClick={() => setCurrentFolderId(null)}
-                    className="flex items-center gap-1 cursor-pointer hover:text-blue-600"
-                  >
-                    <Home className="w-4 h-4" />
-                    Root
-                  </BreadcrumbLink>
+                  {currentFolderId === null ? (
+                    <BreadcrumbPage>Root</BreadcrumbPage>
+                  ) : (
+                    <BreadcrumbLink asChild>
+                      <button
+                        type="button"
+                        onClick={() => setCurrentFolderId(null)}
+                        className="flex items-center gap-1"
+                      >
+                        <Home aria-hidden="true" className="w-4 h-4" />
+                        Root
+                      </button>
+                    </BreadcrumbLink>
+                  )}
                 </BreadcrumbItem>
                 {breadcrumbPath.map((folder, index) => (
                   <React.Fragment key={folder.id}>
@@ -952,11 +992,13 @@ const TeacherDashboardPage: React.FC = () => {
                       {index === breadcrumbPath.length - 1 ? (
                         <BreadcrumbPage>{folder.folder_name}</BreadcrumbPage>
                       ) : (
-                        <BreadcrumbLink
-                          onClick={() => setCurrentFolderId(folder.id!)}
-                          className="cursor-pointer hover:text-blue-600"
-                        >
-                          {folder.folder_name}
+                        <BreadcrumbLink asChild>
+                          <button
+                            type="button"
+                            onClick={() => setCurrentFolderId(folder.id!)}
+                          >
+                            {folder.folder_name}
+                          </button>
                         </BreadcrumbLink>
                       )}
                     </BreadcrumbItem>

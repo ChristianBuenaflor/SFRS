@@ -4,12 +4,19 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Badge } from '@/components/ui/badge';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Input } from '@/components/ui/input';
-import { ScrollArea } from '@/components/ui/scroll-area';
 import { Separator } from '@/components/ui/separator';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import {
+    Breadcrumb,
+    BreadcrumbItem,
+    BreadcrumbLink,
+    BreadcrumbList,
+    BreadcrumbPage,
+    BreadcrumbSeparator,
+} from '@/components/ui/breadcrumb';
 import { toast } from 'sonner';
 import { DetailsDialog } from "../../teacher/components/DetailsDialog";
 import { ContextMenu } from "../../teacher/components/ContextMenu";
@@ -25,7 +32,6 @@ import {
     Folder as FolderIcon,
     ChevronRight,
     Home,
-    TrendingUp,
     Mail,
     Clock,
     Shield,
@@ -55,8 +61,6 @@ import {
 import type { User, Folder, File, PendingUsersResponse, ApprovalHistoryItem, ApprovalHistoryResponse, ApiResponse, RepositoryResponse, RepositoryItem } from '@/types/adminTypes'
 
 
-type ViewMode = 'pending' | 'history';
-
 interface ContextMenuState {
     visible: boolean;
     x: number;
@@ -70,6 +74,23 @@ interface PaginationState {
     totalItems: number;
 }
 
+interface ActivityLogEntry {
+    id: number;
+    userName: string;
+    role: string;
+    action: string;
+    itemName: string;
+    timestamp: string;
+}
+
+const sampleActivityLogs: ActivityLogEntry[] = [
+    { id: 1, userName: 'Avery Taylor', role: 'Teacher', action: 'Uploaded', itemName: 'Science Fair Proposal.pdf', timestamp: '2026-12-17T09:42:00' },
+    { id: 2, userName: 'Jordan Lee', role: 'Teacher', action: 'Updated', itemName: 'Math Syllabus.docx', timestamp: '2026-12-17T09:18:00' },
+    { id: 3, userName: 'Morgan Chen', role: 'Teacher', action: 'Deleted', itemName: 'Outdated Schedule.xlsx', timestamp: '2026-12-17T08:55:00' },
+    { id: 4, userName: 'Avery Taylor', role: 'Teacher', action: 'Created folder', itemName: 'Term 2 Resources', timestamp: '2026-12-16T15:24:00' },
+    { id: 5, userName: 'Casey Reed', role: 'Principal', action: 'Downloaded', itemName: 'Classroom Safety Guide.pdf', timestamp: '2026-12-16T14:10:00' },
+];
+
 const AdminDashboardPage: React.FC = () => {
     const navigate = useNavigate();
     const [files, setFiles] = useState<File[]>([]);
@@ -79,14 +100,12 @@ const AdminDashboardPage: React.FC = () => {
     const [isLoadingFiles, setIsLoadingFiles] = useState(true);
     const [isLoadingFolders, setIsLoadingFolders] = useState(true);
     const [isLoadingAdmins, setIsLoadingAdmins] = useState(true);
-    const [isLoadingHistory, setIsLoadingHistory] = useState(false);
     const [processingAdminId, setProcessingAdminId] = useState<number | null>(null);
     const [searchQuery, setSearchQuery] = useState('');
     const [selectedTeacherId, setSelectedTeacherId] = useState<number | null>(null);
     const [currentFolderId, setCurrentFolderId] = useState<number | null>(null);
-    const [approvalView, setApprovalView] = useState<ViewMode>('pending');
     const [selectedAdmin, setSelectedAdmin] = useState<User | null>(null);
-    const [activeTab, setActiveTab] = useState<string>('teachers');
+    const [activeTab, setActiveTab] = useState<string>('dashboard');
 
     // Preview states
     const [previewFile, setPreviewFile] = useState<File | null>(null);
@@ -371,7 +390,6 @@ const AdminDashboardPage: React.FC = () => {
     };
 
     const fetchApprovalHistory = async () => {
-        setIsLoadingHistory(true);
         try {
             const response = await principalService.getApprovalHistory();
             if (response.isSuccess && response.data) {
@@ -384,8 +402,6 @@ const AdminDashboardPage: React.FC = () => {
             console.error('Error fetching approval history:', error);
             toast.error("Error loading approval history");
             setApprovalHistory([]);
-        } finally {
-            setIsLoadingHistory(false);
         }
     };
 
@@ -395,10 +411,10 @@ const AdminDashboardPage: React.FC = () => {
     }, []);
 
     useEffect(() => {
-        if (activeTab === 'approvals' && approvalView === 'history') {
+        if (activeTab === 'manage-accounts') {
             fetchApprovalHistory();
         }
-    }, [activeTab, approvalView]);
+    }, [activeTab]);
 
     // Close context menu when clicking outside
     useEffect(() => {
@@ -618,6 +634,32 @@ const AdminDashboardPage: React.FC = () => {
         };
     };
 
+    const getArchivedItems = (): RepositoryItem[] => {
+        const archivedItems = new Map<string, RepositoryItem>();
+        const addArchivedFiles = (items: File[]) => {
+            items.filter(file => file.is_archived).forEach(file => {
+                const item = fileToRepositoryItem(file);
+                archivedItems.set(item.id, item);
+            });
+        };
+        const addArchivedFolders = (items: Folder[]) => {
+            items.forEach(folder => {
+                if (folder.is_archived) {
+                    const item = folderToRepositoryItem(folder);
+                    archivedItems.set(item.id, item);
+                }
+                addArchivedFiles(folder.files || []);
+                addArchivedFolders(folder.children || []);
+            });
+        };
+
+        addArchivedFiles(files);
+        addArchivedFolders(folders);
+        return Array.from(archivedItems.values());
+    };
+
+    const archivedItems = getArchivedItems();
+
     const handleContextMenu = (event: React.MouseEvent, item: RepositoryItem): void => {
         event.preventDefault();
         setContextMenu({
@@ -724,6 +766,7 @@ const AdminDashboardPage: React.FC = () => {
     }, 0);
 
     const totalTeachers = teachers.length;
+    const selectedTeacher = teachers.find(teacher => teacher.id === selectedTeacherId);
 
     // Calculate approval stats
     const approvedThisMonth = approvalHistory.filter(item =>
@@ -750,10 +793,20 @@ const AdminDashboardPage: React.FC = () => {
                             <p className="text-xs sm:text-sm text-slate-600 truncate">{Users?.name}</p>
                         </div>
                     </div>
-                    <Button variant="outline" onClick={handleLogout} className="w-full sm:w-auto">
-                        <LogOut className="w-4 h-4 mr-2" />
-                        Logout
-                    </Button>
+                    <div className="flex flex-wrap items-center justify-end gap-2">
+                        <Button variant="outline" onClick={() => navigate("/recent-files")} className="min-h-11 px-2 sm:px-4" aria-label="Recent Files">
+                            <Clock aria-hidden="true" className="h-4 w-4 sm:mr-2" />
+                            <span className="hidden sm:inline">Recent Files</span>
+                        </Button>
+                        <Button variant="outline" onClick={() => navigate("/resources")} className="min-h-11 px-2 sm:px-4" aria-label="Repository Guide">
+                            <FolderOpen aria-hidden="true" className="h-4 w-4 sm:mr-2" />
+                            <span className="hidden sm:inline">Repository Guide</span>
+                        </Button>
+                        <Button variant="outline" onClick={handleLogout} className="min-h-11 px-2 sm:px-4" aria-label="Log Out">
+                            <LogOut aria-hidden="true" className="h-4 w-4 sm:mr-2" />
+                            <span className="hidden sm:inline">Log Out</span>
+                        </Button>
+                    </div>
                 </div>
             </header>
 
@@ -763,212 +816,51 @@ const AdminDashboardPage: React.FC = () => {
                 <aside className="w-full bg-white border-b lg:w-72 lg:border-b-0 lg:border-r flex flex-col">
                     <div className="p-4 border-b">
                         <h2 className="text-sm text-slate-500 mb-3">Navigation</h2>
-                        <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
-                            <TabsList className="grid w-full grid-cols-2">
-                                <TabsTrigger value="teachers" className="text-xs">
-                                    <Users className="w-3 h-3 mr-1" />
-                                    Teachers
+                        <Tabs
+                            value={activeTab}
+                            onValueChange={(value) => {
+                                setActiveTab(value);
+                                setSelectedAdmin(null);
+                                if (value !== 'dashboard') {
+                                    setSelectedTeacherId(null);
+                                    setCurrentFolderId(null);
+                                }
+                            }}
+                            className="w-full"
+                        >
+                            <TabsList className="h-auto w-full flex-col items-stretch gap-1 bg-transparent p-0">
+                                <TabsTrigger
+                                    value="dashboard"
+                                    className="h-11 w-full flex-none justify-start px-3"
+                                    onClick={() => {
+                                        setSelectedTeacherId(null);
+                                        setCurrentFolderId(null);
+                                    }}
+                                >
+                                    <Home className="mr-2 h-4 w-4" />
+                                    Dashboard
                                 </TabsTrigger>
-                                <TabsTrigger value="approvals" className="text-xs relative">
-                                    <TrendingUp className="w-3 h-3 mr-1" />
-                                    Approvals
-                                    {pendingUsers.length > 0 && (
-                                        <span className="absolute -top-1 -right-1 w-4 h-4 bg-red-500 rounded-full text-white text-[10px] flex items-center justify-center">
-                                            {pendingUsers.length}
-                                        </span>
-                                    )}
+                                <TabsTrigger value="manage-accounts" className="h-11 w-full flex-none justify-start px-3">
+                                    <Users className="mr-2 h-4 w-4" />
+                                    Manage Accounts
+                                </TabsTrigger>
+                                <TabsTrigger value="logs" className="h-11 w-full flex-none justify-start px-3">
+                                    <Clock className="mr-2 h-4 w-4" />
+                                    Logs
+                                </TabsTrigger>
+                                <TabsTrigger value="archives" className="h-11 w-full flex-none justify-start px-3">
+                                    <Archive className="mr-2 h-4 w-4" />
+                                    Archives
                                 </TabsTrigger>
                             </TabsList>
                         </Tabs>
                     </div>
 
-                    <Tabs value={activeTab} className="flex-1 flex flex-col overflow-hidden">
-                        <TabsContent value="teachers" className="flex-1 overflow-hidden mt-0">
-                            <ScrollArea className="h-full">
-                                <div className="p-2 space-y-1">
-                                    {/* Overview Option */}
-                                    <button
-                                        onClick={() => {
-                                            setSelectedTeacherId(null);
-                                            setCurrentFolderId(null);
-                                        }}
-                                        className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg transition-colors ${selectedTeacherId === null
-                                            ? 'bg-blue-50 text-blue-700 border border-blue-200'
-                                            : 'hover:bg-slate-50 text-slate-700'
-                                            }`}
-                                    >
-                                        <div className={`w-8 h-8 rounded-lg flex items-center justify-center ${selectedTeacherId === null ? 'bg-blue-100' : 'bg-slate-100'
-                                            }`}>
-                                            <Home className="w-4 h-4" />
-                                        </div>
-                                        <span className="text-sm">Overview</span>
-                                    </button>
-
-                                    <Separator className="my-3" />
-
-                                    {/* Teachers List */}
-                                    {isLoadingFolders ? (
-                                        <div className="flex items-center justify-center py-8">
-                                            <Loader2 className="w-6 h-6 animate-spin text-slate-400" />
-                                        </div>
-                                    ) : (
-                                        teachers.map((teacher) => {
-                                            const teacherFolders = folders.filter(f => f.user_id === teacher.id);
-                                            const teacherFiles = files.filter(f => f.user_id === teacher.id);
-                                            const isSelected = selectedTeacherId === teacher.id;
-
-                                            return (
-                                                <button
-                                                    key={teacher.id}
-                                                    onClick={() => {
-                                                        setSelectedTeacherId(teacher.id);
-                                                        setCurrentFolderId(null);
-                                                    }}
-                                                    className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg transition-colors ${isSelected
-                                                        ? 'bg-blue-50 text-blue-700 border border-blue-200'
-                                                        : 'hover:bg-slate-50 text-slate-700'
-                                                        }`}
-                                                >
-                                                    <div className={`w-8 h-8 rounded-lg flex items-center justify-center text-white text-xs ${isSelected
-                                                        ? 'bg-gradient-to-br from-blue-500 to-blue-600'
-                                                        : 'bg-gradient-to-br from-purple-500 to-pink-500'
-                                                        }`}>
-                                                        {getInitials(teacher.name)}
-                                                    </div>
-                                                    <div className="flex-1 text-left min-w-0">
-                                                        <p className="text-sm truncate">{teacher.name}</p>
-                                                        <p className="text-xs text-slate-500">
-                                                            {teacherFolders.length}F • {teacherFiles.length}F
-                                                        </p>
-                                                    </div>
-                                                    {isSelected && (
-                                                        <ChevronRight className="w-4 h-4 flex-shrink-0" />
-                                                    )}
-                                                </button>
-                                            );
-                                        })
-                                    )}
-                                </div>
-                            </ScrollArea>
-                        </TabsContent>
-
-                        <TabsContent value="approvals" className="flex-1 overflow-hidden mt-0">
-                            {/* Approvals Navigation */}
-                            <div className="p-3 border-b">
-                                <Tabs value={approvalView} onValueChange={(v) => setApprovalView(v as ViewMode)} className="w-full">
-                                    <TabsList className="grid w-full grid-cols-2 h-8">
-                                        <TabsTrigger value="pending" className="text-xs">
-                                            Pending
-                                            {pendingUsers.length > 0 && (
-                                                <Badge variant="destructive" className="ml-1 h-4 px-1 text-[10px]">
-                                                    {pendingUsers.length}
-                                                </Badge>
-                                            )}
-                                        </TabsTrigger>
-                                        <TabsTrigger value="history" className="text-xs">
-                                            History
-                                        </TabsTrigger>
-                                    </TabsList>
-                                </Tabs>
-                            </div>
-
-                            <ScrollArea className="h-full">
-                                <div className="p-3">
-                                    {approvalView === 'pending' ? (
-                                        <div className="space-y-3">
-                                            {isLoadingAdmins ? (
-                                                <div className="flex items-center justify-center py-8">
-                                                    <Loader2 className="w-6 h-6 animate-spin text-slate-400" />
-                                                </div>
-                                            ) : pendingUsers.length === 0 ? (
-                                                <div className="text-center py-8">
-                                                    <div className="w-12 h-12 bg-green-100 rounded-full flex items-center justify-center mx-auto mb-3">
-                                                        <CheckCircle2 className="w-6 h-6 text-green-600" />
-                                                    </div>
-                                                    <p className="text-sm text-slate-600">All caught up!</p>
-                                                    <p className="text-xs text-slate-500 mt-1">No pending approvals</p>
-                                                </div>
-                                            ) : (
-                                                pendingUsers.map((admin) => (
-                                                    <button
-                                                        key={admin.id}
-                                                        onClick={() => setSelectedAdmin(admin)}
-                                                        className={`w-full p-3 border rounded-lg transition-all text-left ${selectedAdmin?.id === admin.id
-                                                            ? 'bg-blue-50 border-blue-300'
-                                                            : 'bg-white hover:border-slate-300'
-                                                            }`}
-                                                    >
-                                                        <div className="flex items-center gap-2 mb-2">
-                                                            <Avatar className="w-8 h-8">
-                                                                <AvatarFallback className="bg-gradient-to-br from-blue-500 to-purple-500 text-white text-xs">
-                                                                    {getInitials(admin.full_name)}
-                                                                </AvatarFallback>
-                                                            </Avatar>
-                                                            <div className="flex-1 min-w-0">
-                                                                <p className="text-sm truncate">{admin.full_name}</p>
-                                                                <p className="text-xs text-slate-500 truncate">{admin.email}</p>
-                                                            </div>
-                                                        </div>
-                                                        <Badge variant="secondary" className="text-xs">
-                                                            Pending
-                                                        </Badge>
-                                                    </button>
-                                                ))
-                                            )}
-                                        </div>
-                                    ) : (
-                                        <div className="space-y-2">
-                                            {isLoadingHistory ? (
-                                                <div className="flex items-center justify-center py-8">
-                                                    <Loader2 className="w-6 h-6 animate-spin text-slate-400" />
-                                                </div>
-                                            ) : approvalHistory.length === 0 ? (
-                                                <div className="text-center py-8">
-                                                    <div className="w-12 h-12 bg-slate-100 rounded-full flex items-center justify-center mx-auto mb-3">
-                                                        <Clock className="w-6 h-6 text-slate-400" />
-                                                    </div>
-                                                    <p className="text-sm text-slate-600">No approval history</p>
-                                                    <p className="text-xs text-slate-500 mt-1">Approval actions will appear here</p>
-                                                </div>
-                                            ) : (
-                                                approvalHistory.map((item) => (
-                                                    <div
-                                                        key={item.id}
-                                                        className="p-3 border rounded-lg bg-white"
-                                                    >
-                                                        <div className="flex items-start gap-2 mb-2">
-                                                            <Avatar className="w-8 h-8">
-                                                                <AvatarFallback className="bg-slate-200 text-slate-700 text-xs">
-                                                                    {getInitials(item.user_name)}
-                                                                </AvatarFallback>
-                                                            </Avatar>
-                                                            <div className="flex-1 min-w-0">
-                                                                <p className="text-sm truncate">{item.user_name}</p>
-                                                                <p className="text-xs text-slate-500 truncate">By: {item.performed_by}</p>
-                                                            </div>
-                                                            {item.action === 'approved' ? (
-                                                                <CheckCircle2 className="w-4 h-4 text-green-600 flex-shrink-0" />
-                                                            ) : (
-                                                                <XCircle className="w-4 h-4 text-red-600 flex-shrink-0" />
-                                                            )}
-                                                        </div>
-                                                        <div className="text-xs text-slate-500">
-                                                            <p>{formatDateTime(item.created_at)}</p>
-                                                        </div>
-                                                    </div>
-                                                ))
-                                            )}
-                                        </div>
-                                    )}
-                                </div>
-                            </ScrollArea>
-                        </TabsContent>
-                    </Tabs>
                 </aside>
 
                 {/* Main Content Area */}
                 <main className="flex-1 min-w-0 flex flex-col overflow-hidden">
-                    {activeTab === 'approvals' ? (
+                    {activeTab === 'manage-accounts' ? (
                         // Approvals Main View
                         <div className="flex-1 overflow-auto">
                             {selectedAdmin ? (
@@ -1120,7 +1012,7 @@ const AdminDashboardPage: React.FC = () => {
                                 // Approvals Overview
                                 <div className="p-6 max-w-6xl mx-auto">
                                     <div className="mb-6">
-                                        <h2 className="text-2xl text-slate-900 mb-2">Teacher Approvals</h2>
+                                        <h2 className="text-2xl text-slate-900 mb-2">Manage Accounts</h2>
                                         <p className="text-slate-600">Review and manage teacher account requests</p>
                                     </div>
 
@@ -1298,6 +1190,100 @@ const AdminDashboardPage: React.FC = () => {
                                 </div>
                             )}
                         </div>
+                    ) : activeTab === 'logs' ? (
+                        <div className="flex-1 overflow-auto p-6">
+                            <div className="mx-auto max-w-6xl space-y-6">
+                                <div>
+                                    <h2 className="text-2xl text-slate-900 mb-2">Activity Logs</h2>
+                                    <p className="text-slate-600">Example file activity across user accounts</p>
+                                </div>
+                                <Card>
+                                    <CardContent className="divide-y p-0">
+                                        <div className="border-b bg-amber-50 px-4 py-3 text-sm text-amber-900">
+                                            Static preview only — these sample events are not live user activity.
+                                        </div>
+                                        {sampleActivityLogs.map(item => (
+                                            <div key={item.id} className="flex items-center gap-4 p-4">
+                                                <Avatar className="h-10 w-10">
+                                                    <AvatarFallback className="bg-slate-200 text-slate-700">
+                                                        {getInitials(item.userName)}
+                                                    </AvatarFallback>
+                                                </Avatar>
+                                                <div className="min-w-0 flex-1">
+                                                    <p className="text-sm text-slate-900">{item.userName}</p>
+                                                    <p className="text-xs text-slate-500">{item.role} · {item.itemName}</p>
+                                                </div>
+                                                <div className="shrink-0 text-right">
+                                                    <Badge variant="secondary">{item.action}</Badge>
+                                                    <p className="mt-1 text-xs text-slate-500">{formatDateTime(item.timestamp)}</p>
+                                                </div>
+                                            </div>
+                                        ))}
+                                    </CardContent>
+                                </Card>
+                            </div>
+                        </div>
+                    ) : activeTab === 'archives' ? (
+                        <div className="flex-1 overflow-auto p-6">
+                            <div className="mx-auto max-w-6xl space-y-6">
+                                <div>
+                                    <h2 className="text-2xl text-slate-900 mb-2">Archives</h2>
+                                    <p className="text-slate-600">Files and folders marked as archived in the repository</p>
+                                </div>
+                                {isLoadingFiles || isLoadingFolders ? (
+                                    <div className="flex items-center justify-center py-16">
+                                        <Loader2 className="h-8 w-8 animate-spin text-slate-400" />
+                                    </div>
+                                ) : archivedItems.length === 0 ? (
+                                    <Card>
+                                        <CardContent className="py-16 text-center text-slate-600">
+                                            No archived files or folders were returned by the repository.
+                                        </CardContent>
+                                    </Card>
+                                ) : (
+                                    <Card>
+                                        <CardContent className="divide-y p-0">
+                                            {archivedItems.map(item => (
+                                                <div key={item.id} className="flex items-center gap-3 p-4">
+                                                    {item.type === 'folder' ? (
+                                                        <FolderIcon className="h-5 w-5 text-amber-500" aria-hidden="true" />
+                                                    ) : (
+                                                        <FileText className="h-5 w-5 text-blue-500" aria-hidden="true" />
+                                                    )}
+                                                    <div className="min-w-0 flex-1">
+                                                        <p className="truncate text-sm font-medium text-slate-900">{item.name}</p>
+                                                        <p className="text-xs text-slate-500">{item.type === 'folder' ? 'Folder' : 'File'}</p>
+                                                    </div>
+                                                    {item.type === 'folder' ? (
+                                                        <Button
+                                                            variant="outline"
+                                                            size="sm"
+                                                            onClick={() => {
+                                                                const folder = item.originalData as Folder;
+                                                                setSelectedTeacherId(folder.user_id);
+                                                                setCurrentFolderId(folder.id);
+                                                                setActiveTab('dashboard');
+                                                            }}
+                                                        >
+                                                            Open folder
+                                                        </Button>
+                                                    ) : (
+                                                        <Button
+                                                            variant="outline"
+                                                            size="sm"
+                                                            onClick={() => handleDownloadFile(item.originalData as File)}
+                                                        >
+                                                            <Download className="mr-2 h-4 w-4" />
+                                                            Download
+                                                        </Button>
+                                                    )}
+                                                </div>
+                                            ))}
+                                        </CardContent>
+                                    </Card>
+                                )}
+                            </div>
+                        </div>
                     ) : selectedTeacherId === null ? (
                         // Overview Content
                         <div className="flex-1 overflow-auto p-6">
@@ -1360,7 +1346,7 @@ const AdminDashboardPage: React.FC = () => {
                                                         onClick={() => {
                                                             setSelectedTeacherId(teacher.id);
                                                             setCurrentFolderId(null);
-                                                            setActiveTab('teachers');
+                                                            setActiveTab('dashboard');
                                                         }}
                                                         className="p-4 rounded-lg border-2 border-dashed border-slate-200 hover:border-blue-500 hover:bg-blue-50 transition-all text-left"
                                                     >
@@ -1402,6 +1388,50 @@ const AdminDashboardPage: React.FC = () => {
                                     </div>
                                 ) : (
                                     <div className="space-y-6 max-w-6xl mx-auto">
+                                        <Breadcrumb>
+                                            <BreadcrumbList>
+                                                <BreadcrumbItem>
+                                                    {currentFolderId === null ? (
+                                                        <BreadcrumbPage>
+                                                            {selectedTeacher?.name || "Teacher Repository"}
+                                                        </BreadcrumbPage>
+                                                    ) : (
+                                                        <BreadcrumbLink asChild>
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => setCurrentFolderId(null)}
+                                                                className="inline-flex items-center gap-1"
+                                                            >
+                                                                <Home aria-hidden="true" className="h-4 w-4" />
+                                                                {selectedTeacher?.name || "Teacher Repository"}
+                                                            </button>
+                                                        </BreadcrumbLink>
+                                                    )}
+                                                </BreadcrumbItem>
+                                                {getBreadcrumbPath().map((folder, index, path) => (
+                                                    <React.Fragment key={folder.id}>
+                                                        <BreadcrumbSeparator>
+                                                            <ChevronRight className="h-4 w-4" />
+                                                        </BreadcrumbSeparator>
+                                                        <BreadcrumbItem>
+                                                            {index === path.length - 1 ? (
+                                                                <BreadcrumbPage>{folder.folder_name}</BreadcrumbPage>
+                                                            ) : (
+                                                                <BreadcrumbLink asChild>
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() => setCurrentFolderId(folder.id)}
+                                                                    >
+                                                                        {folder.folder_name}
+                                                                    </button>
+                                                                </BreadcrumbLink>
+                                                            )}
+                                                        </BreadcrumbItem>
+                                                    </React.Fragment>
+                                                ))}
+                                            </BreadcrumbList>
+                                        </Breadcrumb>
+
                                         {/* View Controls and Search */}
                                         <div className="flex items-center justify-between gap-3 flex-wrap">
                                             <div className="flex-1 min-w-48">

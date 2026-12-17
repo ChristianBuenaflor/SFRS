@@ -69,6 +69,7 @@ import {
   ArrowUpDown,
   Plus,
 } from "lucide-react";
+import { getDefaultFileView, setDefaultFileView } from "@/lib/userPreferences";
 import {
   Select,
   SelectContent,
@@ -118,7 +119,7 @@ const TeacherDashboardPage: React.FC<{ embedded?: boolean }> = ({
   const [isDraggingOver, setIsDraggingOver] = useState<boolean>(false);
   const [isUploadingFromDrop, setIsUploadingFromDrop] =
     useState<boolean>(false);
-  const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
+  const [viewMode, setViewMode] = useState<"grid" | "list">(getDefaultFileView);
   const [searchTerm, setSearchTerm] = useState<string>("");
   const [sortBy, setSortBy] = useState<"name" | "date" | "size" | "type">(
     "name",
@@ -347,33 +348,25 @@ const TeacherDashboardPage: React.FC<{ embedded?: boolean }> = ({
 
   const handleLogout = async () => {
     const token = localStorage.getItem("token");
-    if (!token) {
-      toast.error("No Token. Please login!");
-      return;
-    }
-
     try {
-      const res = await fetch(
-        `https://api-sfrs.slarenasitsolutions.com/public/api/logout`,
-        {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${token}`,
+      if (token) {
+        const response = await fetch(
+          "https://api-sfrs.slarenasitsolutions.com/public/api/logout",
+          {
+            method: "POST",
+            headers: { Authorization: `Bearer ${token}` },
           },
-        },
-      );
-      const resData: any = await res.json();
-      if (resData) {
-        localStorage.removeItem("token");
-        localStorage.removeItem("user");
-        toast.success("Logged out successfully");
-        navigate("/");
-      } else {
-        toast.error("Logout failed");
+        );
+        if (!response.ok) throw new Error("Server logout failed");
       }
+      toast.success("Logged out successfully");
     } catch (error) {
       console.error("Logout error:", error);
-      toast.error("Logout failed");
+      toast.error("Your local session was cleared, but server logout failed.");
+    } finally {
+      localStorage.removeItem("token");
+      localStorage.removeItem("user");
+      navigate("/", { replace: true });
     }
   };
 
@@ -403,10 +396,11 @@ const TeacherDashboardPage: React.FC<{ embedded?: boolean }> = ({
   // Upload file handler
   const handleUploadFile = async (formData: FormData): Promise<boolean> => {
     const fileObj = formData.get("file") as unknown as globalThis.File;
+    let toastId: string | number | undefined;
 
     try {
       // Show initial toast
-      const toastId = toast.loading(`Uploading ${fileObj?.name}... 0%`, {
+      toastId = toast.loading(`Uploading ${fileObj?.name}... 0%`, {
         position: "bottom-right",
       });
 
@@ -435,6 +429,7 @@ const TeacherDashboardPage: React.FC<{ embedded?: boolean }> = ({
     } catch (error) {
       console.error("Error uploading file:", error);
       toast.error(`Error uploading ${fileObj?.name}`, {
+        id: toastId,
         position: "bottom-right",
       });
       return false;
@@ -947,7 +942,10 @@ const TeacherDashboardPage: React.FC<{ embedded?: boolean }> = ({
                   <Button
                     variant={viewMode === "grid" ? "default" : "ghost"}
                     size="sm"
-                    onClick={() => setViewMode("grid")}
+                    onClick={() => {
+                      setViewMode("grid");
+                      setDefaultFileView("grid");
+                    }}
                     title="Grid View"
                   >
                     <Grid3x3 className="w-4 h-4" />
@@ -955,7 +953,10 @@ const TeacherDashboardPage: React.FC<{ embedded?: boolean }> = ({
                   <Button
                     variant={viewMode === "list" ? "default" : "ghost"}
                     size="sm"
-                    onClick={() => setViewMode("list")}
+                    onClick={() => {
+                      setViewMode("list");
+                      setDefaultFileView("list");
+                    }}
                     title="List View"
                   >
                     <List className="w-4 h-4" />

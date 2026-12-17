@@ -8,6 +8,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Input } from '@/components/ui/input';
 import { Separator } from '@/components/ui/separator';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
+import StorageUsageCard from '@/components/StorageUsageCard';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import {
     Breadcrumb,
@@ -20,6 +21,8 @@ import {
 import { toast } from 'sonner';
 import { DetailsDialog } from "../../teacher/components/DetailsDialog";
 import { ContextMenu } from "../../teacher/components/ContextMenu";
+import SettingsPage from "@/pages/SettingsPage";
+import { getDefaultFileView, setDefaultFileView } from "@/lib/userPreferences";
 import {
     FileText,
     LogOut,
@@ -45,6 +48,8 @@ import {
     FileVideo,
     FileAudio,
     Archive,
+    Settings as SettingsIcon,
+    ListChecks,
     Grid3x3,
     List,
     ArrowUpDown,
@@ -58,6 +63,8 @@ import {
 } from "@/components/ui/select";
 
 import type { User, Folder, File, PendingUsersResponse, ApprovalHistoryItem, ApprovalHistoryResponse, ApiResponse, RepositoryResponse, RepositoryItem } from '@/types/adminTypes'
+
+const SetupManagerPage = React.lazy(() => import("@/pages/admin/SetupManagerPage"));
 
 
 interface ContextMenuState {
@@ -126,7 +133,7 @@ const AdminDashboardPage: React.FC = () => {
     const [isLoadingPreview, setIsLoadingPreview] = useState(false);
 
     // New states for enhanced functionality
-    const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
+    const [viewMode, setViewMode] = useState<"grid" | "list">(getDefaultFileView);
     const [sortBy, setSortBy] = useState<"name" | "date" | "size" | "type">("name");
     const [sortOrder, setSortOrder] = useState<"asc" | "desc">("asc");
     const [contextMenu, setContextMenu] = useState<ContextMenuState>({
@@ -429,6 +436,12 @@ const AdminDashboardPage: React.FC = () => {
         }
     }, [activeTab]);
 
+    useEffect(() => {
+        if (activeTab === 'dashboard') {
+            setViewMode(getDefaultFileView());
+        }
+    }, [activeTab]);
+
     // Close context menu when clicking outside
     useEffect(() => {
         const handleClickOutside = () => {
@@ -479,31 +492,25 @@ const AdminDashboardPage: React.FC = () => {
 
     const handleLogout = async () => {
         const token = localStorage.getItem('token');
-        if (!token) {
-            toast.error("No token found. Please login again.");
-            navigate("/");
-            return;
-        }
-
         try {
-            await fetch('https://api-sfrs.slarenasitsolutions.com/public/api/logout', {
-                method: 'POST',
-                headers: {
-                    'Authorization': `Bearer ${token}`,
-                    'Content-Type': 'application/json',
-                },
-            });
-
-            localStorage.removeItem("token");
-            localStorage.removeItem("user");
+            if (token) {
+                const response = await fetch('https://api-sfrs.slarenasitsolutions.com/public/api/logout', {
+                    method: 'POST',
+                    headers: {
+                        'Authorization': `Bearer ${token}`,
+                        'Content-Type': 'application/json',
+                    },
+                });
+                if (!response.ok) throw new Error("Server logout failed");
+            }
             toast.success("Logged out successfully");
-            navigate("/");
         } catch (error) {
             console.error('Logout error:', error);
+            toast.error("Your local session was cleared, but server logout failed.");
+        } finally {
             localStorage.removeItem("token");
             localStorage.removeItem("user");
-            toast.success("Logged out successfully");
-            navigate("/");
+            navigate("/", { replace: true });
         }
     };
 
@@ -850,7 +857,7 @@ const AdminDashboardPage: React.FC = () => {
                             <FolderOpen aria-hidden="true" className="h-4 w-4 sm:mr-2" />
                             <span className="hidden sm:inline">Repository Guide</span>
                         </Button>
-                        <Button variant="outline" onClick={handleLogout} className="min-h-11 px-2 sm:px-4" aria-label="Log Out">
+                        <Button variant="outline" onClick={handleLogout} className="min-h-11 px-2 sm:px-4 lg:hidden" aria-label="Log Out">
                             <LogOut aria-hidden="true" className="h-4 w-4 sm:mr-2" />
                             <span className="hidden sm:inline">Log Out</span>
                         </Button>
@@ -861,22 +868,23 @@ const AdminDashboardPage: React.FC = () => {
             {/* Main Content */}
             <div className="flex flex-col lg:flex-row min-h-[calc(100vh-73px)]">
                 {/* Sidebar */}
-                <aside className="w-full bg-white border-b lg:w-72 lg:border-b-0 lg:border-r flex flex-col">
-                    <div className="p-4 border-b">
-                        <h2 className="text-sm text-slate-500 mb-3">Navigation</h2>
-                        <Tabs
-                            value={activeTab}
-                            onValueChange={(value) => {
-                                setActiveTab(value);
-                                setSelectedAdmin(null);
-                                if (value !== 'dashboard') {
-                                    setSelectedTeacherId(null);
-                                    setCurrentFolderId(null);
-                                }
-                            }}
-                            className="w-full"
-                        >
-                            <TabsList className="h-auto w-full flex-col items-stretch gap-1 bg-transparent p-0">
+                <aside className="flex w-full flex-col border-b bg-white lg:sticky lg:top-[73px] lg:h-[calc(100vh-73px)] lg:w-72 lg:shrink-0 lg:border-b-0 lg:border-r">
+                    <Tabs
+                        value={activeTab}
+                        orientation="vertical"
+                        onValueChange={(value) => {
+                            setActiveTab(value);
+                            setSelectedAdmin(null);
+                            if (value !== 'dashboard') {
+                                setSelectedTeacherId(null);
+                                setCurrentFolderId(null);
+                            }
+                        }}
+                        className="flex w-full flex-col gap-0 lg:flex-1"
+                    >
+                        <div className="flex flex-col border-b p-4 lg:flex-1 lg:border-b-0">
+                            <h2 className="text-sm text-slate-500 mb-3">Navigation</h2>
+                            <TabsList className="h-auto w-full flex-col items-stretch justify-start gap-1 bg-transparent p-0 lg:flex-1">
                                 <TabsTrigger
                                     value="dashboard"
                                     className="h-11 w-full flex-none justify-start rounded-lg px-3 text-slate-800 transition-colors hover:bg-slate-100 data-[state=active]:bg-slate-800 data-[state=active]:text-white data-[state=active]:shadow-none data-[state=active]:hover:bg-slate-800"
@@ -900,10 +908,31 @@ const AdminDashboardPage: React.FC = () => {
                                     <Archive className="mr-2 h-4 w-4" />
                                     Archives
                                 </TabsTrigger>
+                                <TabsTrigger value="setup-manager" className="h-11 w-full flex-none justify-start rounded-lg px-3 text-slate-800 transition-colors hover:bg-slate-100 data-[state=active]:bg-slate-800 data-[state=active]:text-white data-[state=active]:shadow-none data-[state=active]:hover:bg-slate-800">
+                                    <ListChecks aria-hidden="true" className="mr-2 h-4 w-4" />
+                                    Setup Manager
+                                </TabsTrigger>
                             </TabsList>
-                        </Tabs>
-                    </div>
-
+                        </div>
+                        <StorageUsageCard />
+                        <div className="flex flex-col gap-1 border-t p-3">
+                            <TabsList className="h-auto w-full flex-col items-stretch gap-1 bg-transparent p-0">
+                                <TabsTrigger value="settings" className="h-11 w-full flex-none justify-start rounded-lg px-3 text-slate-800 transition-colors hover:bg-slate-100 data-[state=active]:bg-slate-800 data-[state=active]:text-white data-[state=active]:shadow-none data-[state=active]:hover:bg-slate-800">
+                                    <SettingsIcon aria-hidden="true" className="mr-2 h-4 w-4" />
+                                    Settings
+                                </TabsTrigger>
+                            </TabsList>
+                            <Button
+                                type="button"
+                                variant="ghost"
+                                className="hidden min-h-11 w-full justify-start lg:flex"
+                                onClick={handleLogout}
+                            >
+                                <LogOut aria-hidden="true" className="mr-2 h-4 w-4" />
+                                Log Out
+                            </Button>
+                        </div>
+                    </Tabs>
                 </aside>
 
                 {/* Main Content Area */}
@@ -1364,6 +1393,28 @@ const AdminDashboardPage: React.FC = () => {
                                 )}
                             </div>
                         </div>
+                    ) : activeTab === 'setup-manager' ? (
+                        <div className="flex-1 overflow-auto">
+                            <React.Suspense
+                                fallback={
+                                    <p role="status" className="p-6 text-sm text-slate-600">
+                                        Loading Setup Manager…
+                                    </p>
+                                }
+                            >
+                                <SetupManagerPage
+                                    onOpenApprovals={() => {
+                                        setAccountTab('approval');
+                                        setSelectedAdmin(null);
+                                        setActiveTab('manage-accounts');
+                                    }}
+                                />
+                            </React.Suspense>
+                        </div>
+                    ) : activeTab === 'settings' ? (
+                        <div className="flex-1 overflow-auto">
+                            <SettingsPage />
+                        </div>
                     ) : selectedTeacherId === null ? (
                         // Overview Content
                         <div className="flex-1 overflow-auto p-6">
@@ -1536,7 +1587,10 @@ const AdminDashboardPage: React.FC = () => {
                                                     <Button
                                                         variant={viewMode === "grid" ? "default" : "ghost"}
                                                         size="sm"
-                                                        onClick={() => setViewMode("grid")}
+                                                        onClick={() => {
+                                                            setViewMode("grid");
+                                                            setDefaultFileView("grid");
+                                                        }}
                                                         title="Grid View"
                                                     >
                                                         <Grid3x3 className="w-4 h-4" />
@@ -1544,7 +1598,10 @@ const AdminDashboardPage: React.FC = () => {
                                                     <Button
                                                         variant={viewMode === "list" ? "default" : "ghost"}
                                                         size="sm"
-                                                        onClick={() => setViewMode("list")}
+                                                        onClick={() => {
+                                                            setViewMode("list");
+                                                            setDefaultFileView("list");
+                                                        }}
                                                         title="List View"
                                                     >
                                                         <List className="w-4 h-4" />

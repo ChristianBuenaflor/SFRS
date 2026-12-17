@@ -34,7 +34,6 @@ export const CreateFolderDialog: React.FC<CreateFolderDialogProps> = ({
         try {
             const success = await onFolderCreated(folderName.trim());
             if (success) {
-                toast.success('Folder created successfully!');
                 setFolderName('');
                 onOpenChange(false);
             }

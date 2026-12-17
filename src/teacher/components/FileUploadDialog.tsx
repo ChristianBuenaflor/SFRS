@@ -70,7 +70,6 @@ export const FileUploadDialog: React.FC<FileUploadDialogProps> = ({
 
             const success = await onUploadSuccess(formData);
             if (success) {
-                toast.success('File uploaded successfully');
                 setDescription('');
                 setFile(null);
                 setRemarks('');

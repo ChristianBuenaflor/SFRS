@@ -3,6 +3,7 @@ import { useRoutes } from "react-router-dom";
 import Login from "@/auth/Login";
 import Register from "@/auth/Register";
 import { ProtectedRoute } from "@/routes/ProtectedRoutes";
+import SettingsPage from "@/pages/SettingsPage";
 
 // pages
 import TeacherDashboardPage from "@/pages/teacher/TeacherDashboardPage";
@@ -16,7 +17,6 @@ const TeacherPortalLayout = lazy(
 const TeacherCollectionPage = lazy(
     () => import("@/pages/teacher/TeacherCollectionPage"),
 );
-
 const AppRoutes = () => {
     const routes = useRoutes([
         // Public routes
@@ -40,6 +40,7 @@ const AppRoutes = () => {
                 { path: "favorites", element: <TeacherCollectionPage page="favorites" /> },
                 { path: "archives", element: <TeacherCollectionPage page="archives" /> },
                 { path: "my-files", element: <TeacherDashboardPage embedded /> },
+                { path: "settings", element: <SettingsPage /> },
             ],
         },
         {

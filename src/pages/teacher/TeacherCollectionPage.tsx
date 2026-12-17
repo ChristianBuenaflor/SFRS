@@ -102,11 +102,11 @@ const sampleFiles: Record<Exclude<TeacherPage, "dashboard">, SampleFile[]> = {
 };
 
 const dashboardLinks = [
+  { label: "My Files", path: "/dashboard/my-files", icon: FolderOpen },
   { label: "Shared With Me", path: "/dashboard/shared-with-me", icon: Share2 },
   { label: "Recent Files", path: "/dashboard/recent-files", icon: Clock3 },
   { label: "Favorites", path: "/dashboard/favorites", icon: Star },
   { label: "Archives", path: "/dashboard/archives", icon: Archive },
-  { label: "My Files", path: "/dashboard/my-files", icon: FolderOpen },
 ];
 
 const details: Record<TeacherPage, { title: string; description: string }> = {
@@ -174,6 +174,7 @@ const TeacherCollectionPage = ({ page }: { page: TeacherPage }) => {
         file.id === selectedFile.id ? { ...file, name: newName } : file,
       ),
     }));
+    toast.success("Sample file renamed");
     return true;
   };
 
@@ -184,6 +185,7 @@ const TeacherCollectionPage = ({ page }: { page: TeacherPage }) => {
       ...lists,
       [page]: lists[page].filter((item) => item.id !== file.id),
     }));
+    toast.success("Sample file removed");
   };
 
   return (

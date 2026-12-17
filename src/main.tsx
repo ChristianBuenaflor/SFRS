@@ -6,7 +6,7 @@ import { BrowserRouter as Etits } from 'react-router-dom'
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <Etits basename="/snl-sfrs">
+    <Etits basename="/">
       <App />
     </Etits>
   </StrictMode>,

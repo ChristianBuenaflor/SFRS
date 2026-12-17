@@ -755,6 +755,23 @@ const AdminDashboardPage: React.FC = () => {
         return null;
     };
 
+    const getBreadcrumbPath = (): Folder[] => {
+        const findPath = (
+            items: Folder[],
+            currentPath: Folder[],
+        ): Folder[] | null => {
+            for (const folder of items) {
+                const nextPath = [...currentPath, folder];
+                if (folder.id === currentFolderId) return nextPath;
+                const nestedPath = findPath(folder.children || [], nextPath);
+                if (nestedPath) return nestedPath;
+            }
+            return null;
+        };
+
+        return currentFolderId === null ? [] : findPath(folders, []) || [];
+    };
+
     // Get current teacher's folders at current level
     const getCurrentFolders = () => {
         if (selectedTeacherId === null) {

@@ -1476,8 +1476,8 @@ const TeacherDashboardPage: React.FC<{ embedded?: boolean }> = ({
         </div>
       )}
 
-      {/* Floating Action Button Group - Bottom Left */}
-      <div className="fixed bottom-8 left-8 z-40">
+      {/* Floating Action Button Group - Bottom Right */}
+      <div className="fixed bottom-8 right-8 z-40">
         <div className="relative">
           {floatingMenuOpen && (
             <>
@@ -1488,7 +1488,7 @@ const TeacherDashboardPage: React.FC<{ embedded?: boolean }> = ({
               />
 
               {/* MENU */}
-              <div className="absolute bottom-20 left-0 z-40 bg-white border border-gray-200 rounded-lg shadow-lg py-2 min-w-[200px] mb-2">
+              <div className="absolute bottom-20 right-0 z-40 bg-white border border-gray-200 rounded-lg shadow-lg py-2 min-w-[200px] mb-2">
                 <button
                   className="w-full text-left px-4 py-2 hover:bg-gray-100 flex items-center gap-2 text-sm"
                   onClick={() => {
@@ -1518,7 +1518,10 @@ const TeacherDashboardPage: React.FC<{ embedded?: boolean }> = ({
             onClick={() => setFloatingMenuOpen(!floatingMenuOpen)}
             className="rounded-full w-14 h-14 p-0 shadow-lg hover:shadow-xl"
           >
-            <Plus className="w-6 h-6" />
+            <Plus
+              aria-hidden="true"
+              className={`w-6 h-6 transition-transform ${floatingMenuOpen ? "rotate-45" : ""}`}
+            />
           </Button>
         </div>
       </div>

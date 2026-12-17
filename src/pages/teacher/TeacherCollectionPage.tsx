@@ -1,19 +1,57 @@
 import { Link } from "react-router-dom";
+import { useState, type MouseEvent } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Card,
   CardContent,
+  CardDescription,
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import {
+  Breadcrumb,
+  BreadcrumbItem,
+  BreadcrumbList,
+  BreadcrumbPage,
+} from "@/components/ui/breadcrumb";
 import {
   Archive,
+  ArrowUpDown,
   Clock3,
   FileText,
   FolderOpen,
+  Grid3x3,
+  List,
+  Search,
   Share2,
   Star,
 } from "lucide-react";
+import { ContextMenu } from "@/teacher/components/ContextMenu";
+import { RenameDialog } from "@/teacher/components/RenameDialog";
+import { toast } from "sonner";
 
 type TeacherPage = "dashboard" | "shared" | "favorites" | "archives";
 
@@ -92,6 +130,61 @@ const details: Record<TeacherPage, { title: string; description: string }> = {
 
 const TeacherCollectionPage = ({ page }: { page: TeacherPage }) => {
   const pageInfo = details[page];
+  const [fileLists, setFileLists] = useState(() => ({
+    shared: [...sampleFiles.shared],
+    favorites: [...sampleFiles.favorites],
+    archives: [...sampleFiles.archives],
+  }));
+  const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
+  const [searchTerm, setSearchTerm] = useState("");
+  const [sortBy, setSortBy] = useState("name");
+  const [sortAscending, setSortAscending] = useState(true);
+  const [contextMenu, setContextMenu] = useState<{
+    x: number;
+    y: number;
+    file: SampleFile;
+  } | null>(null);
+  const [selectedFile, setSelectedFile] = useState<SampleFile | null>(null);
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const [renameOpen, setRenameOpen] = useState(false);
+
+  const files =
+    page === "dashboard" ? [] : fileLists[page].filter((file) =>
+      file.name.toLowerCase().includes(searchTerm.toLowerCase()),
+    );
+  const sortedFiles = [...files].sort((a, b) => {
+    const comparison =
+      sortBy === "detail"
+        ? a.detail.localeCompare(b.detail)
+        : a.name.localeCompare(b.name);
+    return sortAscending ? comparison : -comparison;
+  });
+
+  const openContextMenu = (event: MouseEvent, file: SampleFile) => {
+    event.preventDefault();
+    setContextMenu({ x: event.clientX, y: event.clientY, file });
+  };
+
+  const renameSelectedFile = async (newName: string): Promise<boolean> => {
+    if (!selectedFile || page === "dashboard") return false;
+    setFileLists((lists) => ({
+      ...lists,
+      [page]: lists[page].map((file) =>
+        file.id === selectedFile.id ? { ...file, name: newName } : file,
+      ),
+    }));
+    return true;
+  };
+
+  const deleteSelectedFile = (file: SampleFile) => {
+    if (page === "dashboard") return;
+    if (!window.confirm(`Remove "${file.name}" from this sample list?`)) return;
+    setFileLists((lists) => ({
+      ...lists,
+      [page]: lists[page].filter((item) => item.id !== file.id),
+    }));
+  };
 
   return (
     <main className="mx-auto w-full max-w-6xl space-y-6 p-4 sm:p-6 lg:p-8">
@@ -126,49 +219,236 @@ const TeacherCollectionPage = ({ page }: { page: TeacherPage }) => {
           </div>
         </section>
       ) : (
-        <>
-          <Card
-            role="note"
-            className="flex-row items-start gap-3 p-4 text-sm"
-          >
-            <FileText
-              aria-hidden="true"
-              className="mt-0.5 h-5 w-5 shrink-0 text-blue-700"
-            />
-            <p>
-              Sample content only. This view has no connected service yet, so
-              these example files are not saved or downloadable.
-            </p>
-          </Card>
-          <Card className="gap-0 overflow-hidden p-0">
-            <CardHeader className="border-b px-4 py-4 sm:px-5">
-              <CardTitle>{pageInfo.title}</CardTitle>
-            </CardHeader>
-            <CardContent className="px-0 pb-0">
-              <ul className="divide-y divide-slate-200">
-                {sampleFiles[page].map((file) => (
-                  <li
-                    key={file.id}
-                    className="flex min-w-0 items-center gap-3 px-4 py-4 sm:px-5"
+        <Card className="min-h-[400px] mx-auto h-[calc(115vh-300px)] gap-0 overflow-hidden py-0">
+          <CardHeader className="px-6 pt-6">
+            <div className="mb-4 flex items-center justify-between">
+              <div className="flex-1">
+                <CardTitle>{pageInfo.title}</CardTitle>
+                <CardDescription>{pageInfo.description}</CardDescription>
+              </div>
+              <div className="flex gap-1 rounded-lg border bg-slate-100 p-1">
+                <Button
+                  variant={viewMode === "grid" ? "default" : "ghost"}
+                  size="sm"
+                  onClick={() => setViewMode("grid")}
+                  title="Grid View"
+                >
+                  <Grid3x3 aria-hidden="true" className="h-4 w-4" />
+                </Button>
+                <Button
+                  variant={viewMode === "list" ? "default" : "ghost"}
+                  size="sm"
+                  onClick={() => setViewMode("list")}
+                  title="List View"
+                >
+                  <List aria-hidden="true" className="h-4 w-4" />
+                </Button>
+              </div>
+            </div>
+
+            <Breadcrumb>
+              <BreadcrumbList>
+                <BreadcrumbItem>
+                  <BreadcrumbPage>Root</BreadcrumbPage>
+                </BreadcrumbItem>
+              </BreadcrumbList>
+            </Breadcrumb>
+          </CardHeader>
+
+          <CardContent className="px-6 pt-6">
+            <div className="space-y-6">
+              <div className="flex flex-wrap items-center gap-3">
+                <div className="min-w-48 flex-1">
+                  <div className="relative">
+                    <Search
+                      aria-hidden="true"
+                      className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
+                    />
+                    <Input
+                      placeholder="Search files and folders..."
+                      value={searchTerm}
+                      onChange={(event) => setSearchTerm(event.target.value)}
+                      className="pl-10"
+                    />
+                  </div>
+                </div>
+                <div className="flex gap-2">
+                  <Select value={sortBy} onValueChange={setSortBy}>
+                    <SelectTrigger className="rounded-md border bg-white px-3 py-2 text-sm">
+                      <SelectValue placeholder="Sort By" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="name">Sort by Name</SelectItem>
+                      <SelectItem value="detail">Sort by Shared By</SelectItem>
+                    </SelectContent>
+                  </Select>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setSortAscending((ascending) => !ascending)}
+                    title={`Sort ${sortAscending ? "Descending" : "Ascending"}`}
                   >
-                    <span className="rounded-lg bg-slate-100 p-2 text-slate-700">
-                      <FileText aria-hidden="true" className="h-5 w-5" />
-                    </span>
-                    <div className="min-w-0">
-                      <p className="break-words font-medium text-slate-900">
-                        {file.name}
-                      </p>
-                      <p className="mt-1 text-sm text-slate-600">
-                        {file.detail} · {file.modified}
-                      </p>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            </CardContent>
-          </Card>
+                    <ArrowUpDown aria-hidden="true" className="h-4 w-4" />
+                  </Button>
+                </div>
+              </div>
+
+              {sortedFiles.length > 0 ? (
+                viewMode === "grid" ? (
+                  <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
+                    {sortedFiles.map((file) => (
+                      <Card
+                        key={file.id}
+                        className="cursor-pointer transition-all hover:shadow-md"
+                        onContextMenu={
+                          page === "shared"
+                            ? (event) => openContextMenu(event, file)
+                            : undefined
+                        }
+                      >
+                        <CardContent className="p-4">
+                          <div className="flex flex-col items-center gap-3 text-center">
+                            <FileText
+                              aria-hidden="true"
+                              className="h-12 w-12 text-blue-500"
+                            />
+                            <div className="w-full">
+                              <h3 className="line-clamp-2 break-words text-sm font-medium">
+                                {file.name}
+                              </h3>
+                              <p className="mt-1 text-xs text-slate-500">
+                                {file.detail}
+                              </p>
+                            </div>
+                          </div>
+                        </CardContent>
+                      </Card>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="overflow-hidden rounded-lg border">
+                    <Table>
+                      <TableHeader>
+                        <TableRow className="bg-slate-100">
+                          <TableHead className="w-12"></TableHead>
+                          <TableHead>Name</TableHead>
+                          <TableHead>Shared By</TableHead>
+                          <TableHead>Modified</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {sortedFiles.map((file) => (
+                          <TableRow
+                            key={file.id}
+                            onContextMenu={
+                              page === "shared"
+                                ? (event) => openContextMenu(event, file)
+                                : undefined
+                            }
+                            className="cursor-context-menu"
+                          >
+                            <TableCell className="w-12">
+                              <FileText
+                                aria-hidden="true"
+                                className="h-6 w-6 text-blue-500"
+                              />
+                            </TableCell>
+                            <TableCell className="font-medium text-slate-900">
+                              {file.name}
+                            </TableCell>
+                            <TableCell className="text-slate-600">
+                              {file.detail}
+                            </TableCell>
+                            <TableCell className="text-slate-600">
+                              {file.modified}
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </div>
+                )
+              ) : (
+                <p className="py-12 text-center text-sm text-slate-500">
+                  No matching files found.
+                </p>
+              )}
+            </div>
+          </CardContent>
+        </Card>
+      )}
+      {page === "shared" && contextMenu && (
+        <>
+          <div
+            className="fixed inset-0 z-40"
+            onClick={() => setContextMenu(null)}
+          />
+          <ContextMenu
+            visible
+            x={contextMenu.x}
+            y={contextMenu.y}
+            item={{ ...contextMenu.file, type: "file" }}
+            onOpen={() => {
+              setSelectedFile(contextMenu.file);
+              setPreviewOpen(true);
+            }}
+            onDownload={() =>
+              toast.info("Downloads aren't available for sample files.")
+            }
+            onShare={() =>
+              toast.info("Sharing isn't available for sample files.")
+            }
+            onDetails={() => {
+              setSelectedFile(contextMenu.file);
+              setDetailsOpen(true);
+            }}
+            onRename={() => {
+              setSelectedFile(contextMenu.file);
+              setRenameOpen(true);
+            }}
+            onDelete={() => deleteSelectedFile(contextMenu.file)}
+            onClose={() => setContextMenu(null)}
+          />
         </>
       )}
+      <Dialog open={previewOpen} onOpenChange={setPreviewOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{selectedFile?.name}</DialogTitle>
+            <DialogDescription>
+              Preview isn't available because this is sample content without a
+              connected file service.
+            </DialogDescription>
+          </DialogHeader>
+        </DialogContent>
+      </Dialog>
+      <Dialog open={detailsOpen} onOpenChange={setDetailsOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>File Details</DialogTitle>
+          </DialogHeader>
+          <dl className="space-y-3 text-sm">
+            <div className="flex justify-between gap-4">
+              <dt className="font-medium">Name</dt>
+              <dd className="break-all text-right">{selectedFile?.name}</dd>
+            </div>
+            <div className="flex justify-between gap-4">
+              <dt className="font-medium">Shared by</dt>
+              <dd className="text-right">{selectedFile?.detail}</dd>
+            </div>
+            <div className="flex justify-between gap-4">
+              <dt className="font-medium">Modified</dt>
+              <dd className="text-right">{selectedFile?.modified}</dd>
+            </div>
+          </dl>
+        </DialogContent>
+      </Dialog>
+      <RenameDialog
+        open={renameOpen}
+        onOpenChange={setRenameOpen}
+        item={selectedFile ? { ...selectedFile, type: "file" } : null}
+        onRename={renameSelectedFile}
+      />
     </main>
   );
 };

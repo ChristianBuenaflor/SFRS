@@ -4,11 +4,11 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Badge } from '@/components/ui/badge';
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Input } from '@/components/ui/input';
 import { Separator } from '@/components/ui/separator';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import {
     Breadcrumb,
     BreadcrumbItem,
@@ -37,7 +37,6 @@ import {
     Shield,
     AlertCircle,
     CheckCircle2,
-    XCircle,
     Download,
     Eye,
     X as CloseIcon,
@@ -83,6 +82,16 @@ interface ActivityLogEntry {
     timestamp: string;
 }
 
+interface AdminUserRow {
+    id: number;
+    full_name: string;
+    email?: string;
+    role: string;
+    status: string;
+    created_at?: string;
+    updated_at?: string;
+}
+
 const sampleActivityLogs: ActivityLogEntry[] = [
     { id: 1, userName: 'Avery Taylor', role: 'Teacher', action: 'Uploaded', itemName: 'Science Fair Proposal.pdf', timestamp: '2026-12-17T09:42:00' },
     { id: 2, userName: 'Jordan Lee', role: 'Teacher', action: 'Updated', itemName: 'Math Syllabus.docx', timestamp: '2026-12-17T09:18:00' },
@@ -106,6 +115,10 @@ const AdminDashboardPage: React.FC = () => {
     const [currentFolderId, setCurrentFolderId] = useState<number | null>(null);
     const [selectedAdmin, setSelectedAdmin] = useState<User | null>(null);
     const [activeTab, setActiveTab] = useState<string>('dashboard');
+    const [accountTab, setAccountTab] = useState('all-users');
+    const [approvalTab, setApprovalTab] = useState('pending');
+    const [selectedUser, setSelectedUser] = useState<AdminUserRow | null>(null);
+    const [isUserDetailsOpen, setIsUserDetailsOpen] = useState(false);
 
     // Preview states
     const [previewFile, setPreviewFile] = useState<File | null>(null);
@@ -434,7 +447,7 @@ const AdminDashboardPage: React.FC = () => {
             const response = await principalService.approveUser(id);
             if (response.isSuccess) {
                 toast.success('User approved successfully');
-                fetchPendingUsers();
+                await Promise.all([fetchPendingUsers(), fetchApprovalHistory()]);
                 setSelectedAdmin(null);
             } else {
                 toast.error(response.message || 'Failed to approve user');
@@ -452,7 +465,7 @@ const AdminDashboardPage: React.FC = () => {
             const response = await principalService.rejectUser(id);
             if (response.isSuccess) {
                 toast.success('User rejected successfully');
-                fetchPendingUsers();
+                await Promise.all([fetchPendingUsers(), fetchApprovalHistory()]);
                 setSelectedAdmin(null);
             } else {
                 toast.error(response.message || 'Failed to reject user');
@@ -700,6 +713,35 @@ const AdminDashboardPage: React.FC = () => {
                 }])
         ).values()
     );
+    const allUsers = Array.from(
+        new Map<number, AdminUserRow>([
+            ...teachers.map((teacher) => [
+                teacher.id,
+                {
+                    id: teacher.id,
+                    full_name: teacher.name,
+                    email: teacher.email,
+                    role: 'Teacher',
+                    status: 'Repository user',
+                },
+            ] as const),
+            ...pendingUsers.map((user) => [
+                user.id,
+                {
+                    id: user.id,
+                    full_name: user.full_name,
+                    email: user.email,
+                    role: user.role,
+                    status: 'Pending',
+                    created_at: user.created_at,
+                    updated_at: user.updated_at,
+                },
+            ] as const),
+        ]).values()
+    ).sort((a, b) => a.full_name.localeCompare(b.full_name));
+    const rejectedApprovalHistory = approvalHistory.filter(
+        (item) => item.action.toLowerCase() === 'rejected'
+    );
 
     // Helper function to find folder by ID (including nested children)
     const findFolderById = (folders: Folder[], targetId: number | null): Folder | null => {
@@ -768,17 +810,6 @@ const AdminDashboardPage: React.FC = () => {
     const totalTeachers = teachers.length;
     const selectedTeacher = teachers.find(teacher => teacher.id === selectedTeacherId);
 
-    // Calculate approval stats
-    const approvedThisMonth = approvalHistory.filter(item =>
-        item.action === 'approved' &&
-        new Date(item.created_at).getMonth() === new Date().getMonth()
-    ).length;
-
-    const rejectedThisMonth = approvalHistory.filter(item =>
-        item.action === 'rejected' &&
-        new Date(item.created_at).getMonth() === new Date().getMonth()
-    ).length;
-
     return (
         <div className="min-h-screen bg-slate-50">
             {/* Header */}
@@ -831,7 +862,7 @@ const AdminDashboardPage: React.FC = () => {
                             <TabsList className="h-auto w-full flex-col items-stretch gap-1 bg-transparent p-0">
                                 <TabsTrigger
                                     value="dashboard"
-                                    className="h-11 w-full flex-none justify-start px-3"
+                                    className="h-11 w-full flex-none justify-start rounded-lg px-3 text-slate-800 transition-colors hover:bg-slate-100 data-[state=active]:bg-slate-800 data-[state=active]:text-white data-[state=active]:shadow-none data-[state=active]:hover:bg-slate-800"
                                     onClick={() => {
                                         setSelectedTeacherId(null);
                                         setCurrentFolderId(null);
@@ -840,15 +871,15 @@ const AdminDashboardPage: React.FC = () => {
                                     <Home className="mr-2 h-4 w-4" />
                                     Dashboard
                                 </TabsTrigger>
-                                <TabsTrigger value="manage-accounts" className="h-11 w-full flex-none justify-start px-3">
+                                <TabsTrigger value="manage-accounts" className="h-11 w-full flex-none justify-start rounded-lg px-3 text-slate-800 transition-colors hover:bg-slate-100 data-[state=active]:bg-slate-800 data-[state=active]:text-white data-[state=active]:shadow-none data-[state=active]:hover:bg-slate-800">
                                     <Users className="mr-2 h-4 w-4" />
                                     Manage Accounts
                                 </TabsTrigger>
-                                <TabsTrigger value="logs" className="h-11 w-full flex-none justify-start px-3">
+                                <TabsTrigger value="logs" className="h-11 w-full flex-none justify-start rounded-lg px-3 text-slate-800 transition-colors hover:bg-slate-100 data-[state=active]:bg-slate-800 data-[state=active]:text-white data-[state=active]:shadow-none data-[state=active]:hover:bg-slate-800">
                                     <Clock className="mr-2 h-4 w-4" />
                                     Logs
                                 </TabsTrigger>
-                                <TabsTrigger value="archives" className="h-11 w-full flex-none justify-start px-3">
+                                <TabsTrigger value="archives" className="h-11 w-full flex-none justify-start rounded-lg px-3 text-slate-800 transition-colors hover:bg-slate-100 data-[state=active]:bg-slate-800 data-[state=active]:text-white data-[state=active]:shadow-none data-[state=active]:hover:bg-slate-800">
                                     <Archive className="mr-2 h-4 w-4" />
                                     Archives
                                 </TabsTrigger>
@@ -1009,184 +1040,216 @@ const AdminDashboardPage: React.FC = () => {
                                     </Card>
                                 </div>
                             ) : (
-                                // Approvals Overview
-                                <div className="p-6 max-w-6xl mx-auto">
-                                    <div className="mb-6">
-                                        <h2 className="text-2xl text-slate-900 mb-2">Manage Accounts</h2>
-                                        <p className="text-slate-600">Review and manage teacher account requests</p>
+                                <div className="mx-auto max-w-6xl space-y-6 p-6">
+                                    <div>
+                                        <h2 className="mb-2 text-2xl text-slate-900">Manage Accounts</h2>
+                                        <p className="text-slate-600">View users and process account approvals</p>
                                     </div>
 
-                                    {/* Stats Cards */}
-                                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
-                                        <Card>
-                                            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                                                <CardTitle className="text-sm">Pending Requests</CardTitle>
-                                                <Clock className="h-4 w-4 text-slate-500" />
-                                            </CardHeader>
-                                            <CardContent>
-                                                <div className="text-2xl">{pendingUsers.length}</div>
-                                                <p className="text-xs text-slate-500 mt-1">Awaiting review</p>
-                                            </CardContent>
-                                        </Card>
+                                    <Tabs
+                                        value={accountTab}
+                                        onValueChange={(value) => {
+                                            setAccountTab(value);
+                                            setSelectedAdmin(null);
+                                        }}
+                                        className="space-y-4"
+                                    >
+                                        <TabsList>
+                                            <TabsTrigger value="all-users">All Users</TabsTrigger>
+                                            <TabsTrigger value="approval">Approval</TabsTrigger>
+                                        </TabsList>
 
-                                        <Card>
-                                            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                                                <CardTitle className="text-sm">Approved This Month</CardTitle>
-                                                <CheckCircle2 className="h-4 w-4 text-green-500" />
-                                            </CardHeader>
-                                            <CardContent>
-                                                <div className="text-2xl">{approvedThisMonth}</div>
-                                                <p className="text-xs text-slate-500 mt-1">Successfully processed</p>
-                                            </CardContent>
-                                        </Card>
-
-                                        <Card>
-                                            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                                                <CardTitle className="text-sm">Rejected This Month</CardTitle>
-                                                <XCircle className="h-4 w-4 text-red-500" />
-                                            </CardHeader>
-                                            <CardContent>
-                                                <div className="text-2xl">{rejectedThisMonth}</div>
-                                                <p className="text-xs text-slate-500 mt-1">Declined applications</p>
-                                            </CardContent>
-                                        </Card>
-                                    </div>
-
-                                    {/* Pending Approvals Table */}
-                                    <Card>
-                                        <CardHeader>
-                                            <CardTitle>Pending Applications</CardTitle>
-                                            <CardDescription>Click on an application to review details</CardDescription>
-                                        </CardHeader>
-                                        <CardContent>
-                                            {isLoadingAdmins ? (
-                                                <div className="flex items-center justify-center py-16">
-                                                    <Loader2 className="w-8 h-8 animate-spin text-slate-400" />
-                                                </div>
-                                            ) : pendingUsers.length === 0 ? (
-                                                <div className="text-center py-16">
-                                                    <div className="w-16 h-16 bg-green-100 rounded-full flex items-center justify-center mx-auto mb-4">
-                                                        <CheckCircle2 className="w-8 h-8 text-green-600" />
-                                                    </div>
-                                                    <p className="text-slate-600 mb-2">All applications reviewed!</p>
-                                                    <p className="text-sm text-slate-500">No pending approvals at the moment</p>
-                                                </div>
-                                            ) : (
-                                                <div className="border rounded-lg overflow-hidden">
-                                                    <Table>
-                                                        <TableHeader>
-                                                            <TableRow>
-                                                                <TableHead>Applicant</TableHead>
-                                                                <TableHead>Email</TableHead>
-                                                                <TableHead>Role</TableHead>
-                                                                <TableHead>Status</TableHead>
-                                                                <TableHead>Submitted</TableHead>
-                                                                <TableHead className="text-right">Actions</TableHead>
-                                                            </TableRow>
-                                                        </TableHeader>
-                                                        <TableBody>
-                                                            {pendingUsers.map((admin) => (
-                                                                <TableRow
-                                                                    key={admin.id}
-                                                                    className="cursor-pointer hover:bg-slate-50"
-                                                                    onClick={() => setSelectedAdmin(admin)}
-                                                                >
-                                                                    <TableCell>
-                                                                        <div className="flex items-center gap-3">
-                                                                            <Avatar className="w-8 h-8">
-                                                                                <AvatarFallback className="bg-gradient-to-br from-blue-500 to-purple-500 text-white text-xs">
-                                                                                    {getInitials(admin.full_name)}
-                                                                                </AvatarFallback>
-                                                                            </Avatar>
-                                                                            <span>{admin.full_name}</span>
-                                                                        </div>
-                                                                    </TableCell>
-                                                                    <TableCell>{admin.email}</TableCell>
-                                                                    <TableCell>
-                                                                        <Badge>Teacher</Badge>
-                                                                    </TableCell>
-                                                                    <TableCell>
-                                                                        <Badge variant="secondary">Pending</Badge>
-                                                                    </TableCell>
-                                                                    <TableCell>{formatDate(admin.created_at || new Date().toISOString())}</TableCell>
-                                                                    <TableCell className="text-right">
-                                                                        <div className="flex items-center justify-end gap-2">
-                                                                            <Button
-                                                                                size="sm"
-                                                                                onClick={(e) => {
-                                                                                    e.stopPropagation();
-                                                                                    handleApprove(admin.id);
-                                                                                }}
-                                                                                disabled={processingAdminId === admin.id}
-                                                                                className="bg-green-600 hover:bg-green-700"
-                                                                            >
-                                                                                <Check className="w-3 h-3 mr-1" />
-                                                                                Approve
-                                                                            </Button>
-                                                                            <Button
-                                                                                size="sm"
-                                                                                variant="destructive"
-                                                                                onClick={(e) => {
-                                                                                    e.stopPropagation();
-                                                                                    handleReject(admin.id);
-                                                                                }}
-                                                                                disabled={processingAdminId === admin.id}
-                                                                            >
-                                                                                <X className="w-3 h-3 mr-1" />
-                                                                                Reject
-                                                                            </Button>
-                                                                        </div>
-                                                                    </TableCell>
-                                                                </TableRow>
-                                                            ))}
-                                                        </TableBody>
-                                                    </Table>
-                                                </div>
-                                            )}
-                                        </CardContent>
-                                    </Card>
-
-                                    {/* Recent History */}
-                                    {approvalHistory.length > 0 && (
-                                        <Card className="mt-6">
-                                            <CardHeader>
-                                                <CardTitle>Recent Activity</CardTitle>
-                                                <CardDescription>Recently processed applications</CardDescription>
-                                            </CardHeader>
-                                            <CardContent>
-                                                <div className="space-y-3">
-                                                    {approvalHistory.slice(0, 5).map((item) => (
-                                                        <div
-                                                            key={item.id}
-                                                            className="flex items-center gap-4 p-4 border rounded-lg"
-                                                        >
-                                                            <Avatar className="w-10 h-10">
-                                                                <AvatarFallback className="bg-slate-200 text-slate-700">
-                                                                    {getInitials(item.user_name)}
-                                                                </AvatarFallback>
-                                                            </Avatar>
-                                                            <div className="flex-1">
-                                                                <p className="text-sm">{item.user_name}</p>
-                                                                <p className="text-xs text-slate-500">By: {item.performed_by}</p>
-                                                            </div>
-                                                            <div className="text-right">
-                                                                {item.action === 'approved' ? (
-                                                                    <Badge className="bg-green-100 text-green-700 hover:bg-green-100">
-                                                                        Approved
-                                                                    </Badge>
-                                                                ) : (
-                                                                    <Badge variant="destructive">Rejected</Badge>
-                                                                )}
-                                                                <p className="text-xs text-slate-500 mt-1">
-                                                                    {formatDateTime(item.created_at)}
-                                                                </p>
-                                                            </div>
+                                        <TabsContent value="all-users">
+                                            <Card>
+                                                <CardHeader>
+                                                    <CardTitle>All Users</CardTitle>
+                                                    <CardDescription>
+                                                        View the account information currently available to this dashboard.
+                                                    </CardDescription>
+                                                </CardHeader>
+                                                <CardContent className="space-y-4">
+                                                    <p className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900">
+                                                        This list combines pending applicants with users found in repository data. Accounts without repository content may not appear because there is no all-users API yet.
+                                                    </p>
+                                                    {isLoadingAdmins || isLoadingFiles || isLoadingFolders ? (
+                                                        <div className="flex items-center justify-center py-16">
+                                                            <Loader2 className="h-8 w-8 animate-spin text-slate-400" />
                                                         </div>
-                                                    ))}
-                                                </div>
-                                            </CardContent>
-                                        </Card>
-                                    )}
+                                                    ) : allUsers.length === 0 ? (
+                                                        <p className="py-12 text-center text-slate-600">No users are available.</p>
+                                                    ) : (
+                                                        <div className="overflow-x-auto rounded-lg border">
+                                                            <Table>
+                                                                <TableHeader>
+                                                                    <TableRow>
+                                                                        <TableHead>Name</TableHead>
+                                                                        <TableHead>Email</TableHead>
+                                                                        <TableHead>Role</TableHead>
+                                                                        <TableHead>Status</TableHead>
+                                                                        <TableHead className="text-right">Action</TableHead>
+                                                                    </TableRow>
+                                                                </TableHeader>
+                                                                <TableBody>
+                                                                    {allUsers.map((user) => (
+                                                                        <TableRow key={user.id}>
+                                                                            <TableCell className="font-medium">{user.full_name}</TableCell>
+                                                                            <TableCell>{user.email || "—"}</TableCell>
+                                                                            <TableCell>{user.role}</TableCell>
+                                                                            <TableCell>
+                                                                                <Badge variant={user.status === "Pending" ? "secondary" : "outline"}>
+                                                                                    {user.status}
+                                                                                </Badge>
+                                                                            </TableCell>
+                                                                            <TableCell className="text-right">
+                                                                                <Button
+                                                                                    variant="outline"
+                                                                                    size="sm"
+                                                                                    onClick={() => {
+                                                                                        setSelectedUser(user);
+                                                                                        setIsUserDetailsOpen(true);
+                                                                                    }}
+                                                                                >
+                                                                                    <Eye aria-hidden="true" className="mr-2 h-4 w-4" />
+                                                                                    View
+                                                                                </Button>
+                                                                            </TableCell>
+                                                                        </TableRow>
+                                                                    ))}
+                                                                </TableBody>
+                                                            </Table>
+                                                        </div>
+                                                    )}
+                                                </CardContent>
+                                            </Card>
+                                        </TabsContent>
+
+                                        <TabsContent value="approval">
+                                            <Tabs value={approvalTab} onValueChange={setApprovalTab} className="space-y-4">
+                                                <TabsList>
+                                                    <TabsTrigger value="pending">Pending ({pendingUsers.length})</TabsTrigger>
+                                                    <TabsTrigger value="rejected">
+                                                        Rejected ({rejectedApprovalHistory.length})
+                                                    </TabsTrigger>
+                                                </TabsList>
+
+                                                <TabsContent value="pending">
+                                                    <Card>
+                                                        <CardHeader>
+                                                            <CardTitle>Pending</CardTitle>
+                                                            <CardDescription>Review teacher account requests.</CardDescription>
+                                                        </CardHeader>
+                                                        <CardContent>
+                                                            {isLoadingAdmins ? (
+                                                                <div className="flex items-center justify-center py-16">
+                                                                    <Loader2 className="h-8 w-8 animate-spin text-slate-400" />
+                                                                </div>
+                                                            ) : pendingUsers.length === 0 ? (
+                                                                <p className="py-16 text-center text-slate-600">No pending approvals.</p>
+                                                            ) : (
+                                                                <div className="overflow-x-auto rounded-lg border">
+                                                                    <Table>
+                                                                        <TableHeader>
+                                                                            <TableRow>
+                                                                                <TableHead>Applicant</TableHead>
+                                                                                <TableHead>Email</TableHead>
+                                                                                <TableHead>Submitted</TableHead>
+                                                                                <TableHead className="text-right">Actions</TableHead>
+                                                                            </TableRow>
+                                                                        </TableHeader>
+                                                                        <TableBody>
+                                                                            {pendingUsers.map((admin) => (
+                                                                                <TableRow
+                                                                                    key={admin.id}
+                                                                                    className="cursor-pointer hover:bg-slate-50"
+                                                                                    onClick={() => setSelectedAdmin(admin)}
+                                                                                >
+                                                                                    <TableCell>
+                                                                                        <div className="flex items-center gap-3">
+                                                                                            <Avatar className="h-8 w-8">
+                                                                                                <AvatarFallback className="bg-gradient-to-br from-blue-500 to-purple-500 text-xs text-white">
+                                                                                                    {getInitials(admin.full_name)}
+                                                                                                </AvatarFallback>
+                                                                                            </Avatar>
+                                                                                            <span>{admin.full_name}</span>
+                                                                                        </div>
+                                                                                    </TableCell>
+                                                                                    <TableCell>{admin.email}</TableCell>
+                                                                                    <TableCell>{formatDate(admin.created_at || new Date().toISOString())}</TableCell>
+                                                                                    <TableCell className="text-right">
+                                                                                        <div className="flex items-center justify-end gap-2">
+                                                                                            <Button
+                                                                                                size="sm"
+                                                                                                onClick={(event) => {
+                                                                                                    event.stopPropagation();
+                                                                                                    handleApprove(admin.id);
+                                                                                                }}
+                                                                                                disabled={processingAdminId === admin.id}
+                                                                                                className="bg-green-600 hover:bg-green-700"
+                                                                                            >
+                                                                                                <Check aria-hidden="true" className="mr-1 h-3 w-3" />
+                                                                                                Approve
+                                                                                            </Button>
+                                                                                            <Button
+                                                                                                size="sm"
+                                                                                                variant="destructive"
+                                                                                                onClick={(event) => {
+                                                                                                    event.stopPropagation();
+                                                                                                    handleReject(admin.id);
+                                                                                                }}
+                                                                                                disabled={processingAdminId === admin.id}
+                                                                                            >
+                                                                                                <X aria-hidden="true" className="mr-1 h-3 w-3" />
+                                                                                                Reject
+                                                                                            </Button>
+                                                                                        </div>
+                                                                                    </TableCell>
+                                                                                </TableRow>
+                                                                            ))}
+                                                                        </TableBody>
+                                                                    </Table>
+                                                                </div>
+                                                            )}
+                                                        </CardContent>
+                                                    </Card>
+                                                </TabsContent>
+
+                                                <TabsContent value="rejected">
+                                                    <Card>
+                                                        <CardHeader>
+                                                            <CardTitle>Rejected</CardTitle>
+                                                            <CardDescription>Account requests that were rejected.</CardDescription>
+                                                        </CardHeader>
+                                                        <CardContent>
+                                                            {rejectedApprovalHistory.length === 0 ? (
+                                                                <p className="py-16 text-center text-slate-600">No rejected applications.</p>
+                                                            ) : (
+                                                                <div className="overflow-x-auto rounded-lg border">
+                                                                    <Table>
+                                                                        <TableHeader>
+                                                                            <TableRow>
+                                                                                <TableHead>Applicant</TableHead>
+                                                                                <TableHead>Reviewed By</TableHead>
+                                                                                <TableHead>Rejected On</TableHead>
+                                                                            </TableRow>
+                                                                        </TableHeader>
+                                                                        <TableBody>
+                                                                            {rejectedApprovalHistory.map((item) => (
+                                                                                    <TableRow key={item.id}>
+                                                                                        <TableCell className="font-medium">{item.user_name}</TableCell>
+                                                                                        <TableCell>{item.performed_by}</TableCell>
+                                                                                        <TableCell>{formatDateTime(item.created_at)}</TableCell>
+                                                                                    </TableRow>
+                                                                                ))}
+                                                                        </TableBody>
+                                                                    </Table>
+                                                                </div>
+                                                            )}
+                                                        </CardContent>
+                                                    </Card>
+                                                </TabsContent>
+                                            </Tabs>
+                                        </TabsContent>
+                                    </Tabs>
                                 </div>
                             )}
                         </div>
@@ -1864,6 +1927,38 @@ const AdminDashboardPage: React.FC = () => {
                                 <span className="font-medium">Uploaded:</span> {formatDate(previewFile.created_at)}
                             </div>
                         </div>
+                    )}
+                </DialogContent>
+            </Dialog>
+            <Dialog open={isUserDetailsOpen} onOpenChange={setIsUserDetailsOpen}>
+                <DialogContent>
+                    <DialogHeader>
+                        <DialogTitle>{selectedUser?.full_name || "User details"}</DialogTitle>
+                        <DialogDescription>Account information</DialogDescription>
+                    </DialogHeader>
+                    {selectedUser && (
+                        <dl className="space-y-3 text-sm">
+                            <div className="flex justify-between gap-4 border-b pb-3">
+                                <dt className="font-medium text-slate-600">Email</dt>
+                                <dd className="break-all text-right">{selectedUser.email || "Not available"}</dd>
+                            </div>
+                            <div className="flex justify-between gap-4 border-b pb-3">
+                                <dt className="font-medium text-slate-600">Role</dt>
+                                <dd>{selectedUser.role}</dd>
+                            </div>
+                            <div className="flex justify-between gap-4 border-b pb-3">
+                                <dt className="font-medium text-slate-600">Status</dt>
+                                <dd>{selectedUser.status}</dd>
+                            </div>
+                            <div className="flex justify-between gap-4 border-b pb-3">
+                                <dt className="font-medium text-slate-600">Created</dt>
+                                <dd>{selectedUser.created_at ? formatDate(selectedUser.created_at) : "Not available"}</dd>
+                            </div>
+                            <div className="flex justify-between gap-4">
+                                <dt className="font-medium text-slate-600">Updated</dt>
+                                <dd>{selectedUser.updated_at ? formatDate(selectedUser.updated_at) : "Not available"}</dd>
+                            </div>
+                        </dl>
                     )}
                 </DialogContent>
             </Dialog>

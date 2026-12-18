@@ -8,6 +8,7 @@ import SettingsPage from "@/pages/SettingsPage";
 // pages
 import TeacherDashboardPage from "@/pages/teacher/TeacherDashboardPage";
 import AdminDashboardPage from "@/pages/admin/AdminDashboardPage";
+import ActivityLogsPage from "@/pages/ActivityLogsPage";
 
 const RecentFilesPage = lazy(() => import("@/pages/RecentFilesPage"));
 const RepositoryGuidePage = lazy(() => import("@/pages/RepositoryGuidePage"));
@@ -37,6 +38,7 @@ const AppRoutes = () => {
                 { index: true, element: <TeacherCollectionPage page="dashboard" /> },
                 { path: "shared-with-me", element: <TeacherCollectionPage page="shared" /> },
                 { path: "recent-files", element: <RecentFilesPage /> },
+                { path: "activity-logs", element: <ActivityLogsPage /> },
                 { path: "favorites", element: <TeacherCollectionPage page="favorites" /> },
                 { path: "archives", element: <TeacherCollectionPage page="archives" /> },
                 { path: "my-files", element: <TeacherDashboardPage embedded /> },

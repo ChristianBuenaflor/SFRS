@@ -1,5 +1,12 @@
 // components/ContextMenu.tsx
 import React from 'react';
+import type { RepositoryItem } from '@/types/TeacherTypes';
+
+interface ActivityMenuItem {
+    type: 'file' | 'folder';
+    name: string;
+    originalData: { id: number | null };
+}
 
 interface ContextMenuProps {
     visible: boolean;
@@ -9,6 +16,9 @@ interface ContextMenuProps {
     onRename: (item: any) => void;
     onDownload: (item: any) => void;
     onDelete: (item: any) => void;
+    onArchive?: (item: RepositoryItem) => void;
+    onMove?: (item: RepositoryItem) => void;
+    onActivity?: (item: ActivityMenuItem) => void;
     onOpen: (item: any) => void;
     onShare: (item: any) => void;
     onDetails: (item: any) => void;
@@ -23,6 +33,9 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
     onRename,
     onDownload,
     onDelete,
+    onArchive,
+    onMove,
+    onActivity,
     onOpen,
     onShare,
     onDetails,
@@ -97,6 +110,18 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
                 Details
             </button>
 
+            {onActivity && (
+                <button
+                    className="w-full text-left px-4 py-2 hover:bg-gray-100 flex items-center gap-2 text-sm"
+                    onClick={() => handleAction(() => onActivity(item))}
+                >
+                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 2m6-2a9 9 0 11-18 0 9 9 0 0118 0z" />
+                    </svg>
+                    Activity history
+                </button>
+            )}
+
             <div className="border-t border-gray-200 my-1"></div>
 
             <button
@@ -108,6 +133,30 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
                 </svg>
                 Rename
             </button>
+
+            {onMove && (
+                <button
+                    className="w-full text-left px-4 py-2 hover:bg-gray-100 flex items-center gap-2 text-sm"
+                    onClick={() => handleAction(() => onMove(item))}
+                >
+                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 12h16m-6-6l6 6-6 6" />
+                    </svg>
+                    Move to
+                </button>
+            )}
+
+            {onArchive && (
+                <button
+                    className="w-full text-left px-4 py-2 hover:bg-gray-100 flex items-center gap-2 text-sm"
+                    onClick={() => handleAction(() => onArchive(item))}
+                >
+                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 4h18v4H3zM5 8v12h14V8m-9 4h4" />
+                    </svg>
+                    Archive
+                </button>
+            )}
 
             <div className="border-t border-gray-200 my-1"></div>
 

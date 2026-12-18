@@ -19,8 +19,22 @@ import { RenameDialog } from "../../teacher/components/RenameDialog";
 import { DetailsDialog } from "../../teacher/components/DetailsDialog";
 import { ContextMenu } from "../../teacher/components/ContextMenu";
 import { Button } from "@/components/ui/button";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { FileThumbnail } from "../../teacher/components/FileThumbnail";
+import { FavoriteButton } from "@/teacher/components/FavoriteButton";
+import { ActivityLogDialog } from "@/pages/ActivityLogsPage";
+import type { ActivityTarget } from "@/services/activityLogsApi";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import {
   Card,
   CardContent,
@@ -34,6 +48,7 @@ import {
   DialogHeader,
   DialogTitle,
   DialogDescription,
+  DialogFooter,
 } from "@/components/ui/dialog";
 import {
   Table,
@@ -79,6 +94,7 @@ import {
 } from "@/components/ui/select";
 
 import api from "@/lib/api";
+import { sharingApi, type FileShare } from "@/services/sharingApi";
 
 const TeacherDashboardPage: React.FC<{ embedded?: boolean }> = ({
   embedded = false,
@@ -111,6 +127,12 @@ const TeacherDashboardPage: React.FC<{ embedded?: boolean }> = ({
   const [itemToRename, setItemToRename] = useState<RepositoryItem | null>(null);
   const [detailsDialogOpen, setDetailsDialogOpen] = useState<boolean>(false);
   const [itemWithDetails, setItemWithDetails] = useState<RepositoryItem | null>(null);
+  const [activityTarget, setActivityTarget] = useState<ActivityTarget | null>(null);
+  const [itemToArchive, setItemToArchive] = useState<RepositoryItem | null>(null);
+  const [itemToMove, setItemToMove] = useState<RepositoryItem | null>(null);
+  const [moveDestinationId, setMoveDestinationId] = useState("");
+  const [draggedItem, setDraggedItem] = useState<RepositoryItem | null>(null);
+  const [dropTargetFolderId, setDropTargetFolderId] = useState<number | null>(null);
   const [pagination, setPagination] = useState<PaginationState>({
     currentPage: 1,
     itemsPerPage: 20,
@@ -119,6 +141,10 @@ const TeacherDashboardPage: React.FC<{ embedded?: boolean }> = ({
   const [isDraggingOver, setIsDraggingOver] = useState<boolean>(false);
   const [isUploadingFromDrop, setIsUploadingFromDrop] =
     useState<boolean>(false);
+  const [dropUploadBatch, setDropUploadBatch] = useState<{
+    current: number;
+    total: number;
+  } | null>(null);
   const [viewMode, setViewMode] = useState<"grid" | "list">(getDefaultFileView);
   const [searchTerm, setSearchTerm] = useState<string>("");
   const [sortBy, setSortBy] = useState<"name" | "date" | "size" | "type">(
@@ -128,6 +154,12 @@ const TeacherDashboardPage: React.FC<{ embedded?: boolean }> = ({
   const [floatingMenuOpen, setFloatingMenuOpen] = useState<boolean>(false);
   const [itemToShare, setItemToShare] = useState<RepositoryItem | null>(null);
   const [shareDialogOpen, setShareDialogOpen] = useState<boolean>(false);
+  const [shareEmail, setShareEmail] = useState("");
+  const [sharePermission, setSharePermission] = useState<"viewer" | "editor">("viewer");
+  const [itemShares, setItemShares] = useState<FileShare[]>([]);
+  const [isLoadingShares, setIsLoadingShares] = useState(false);
+  const [isSavingShare, setIsSavingShare] = useState(false);
+  const [processingShareId, setProcessingShareId] = useState<number | null>(null);
   const [emptySpaceContextMenu, setEmptySpaceContextMenu] = useState<{
     visible: boolean;
     x: number;
@@ -153,10 +185,23 @@ const TeacherDashboardPage: React.FC<{ embedded?: boolean }> = ({
     async uploadFile(
       formData: FormData,
       onProgress?: (progress: number) => void,
+      signal?: AbortSignal,
     ): Promise<ApiResponse> {
       const token = localStorage.getItem("token");
       return new Promise((resolve, reject) => {
         const xhr = new XMLHttpRequest();
+        if (signal?.aborted) {
+          reject(new Error("Upload cancelled"));
+          return;
+        }
+
+        const abortUpload = () => xhr.abort();
+        signal?.addEventListener("abort", abortUpload, { once: true });
+        xhr.addEventListener(
+          "loadend",
+          () => signal?.removeEventListener("abort", abortUpload),
+          { once: true },
+        );
 
         // Track upload progress
         xhr.upload.addEventListener("progress", (event) => {
@@ -201,6 +246,12 @@ const TeacherDashboardPage: React.FC<{ embedded?: boolean }> = ({
       });
     },
 
+    async cancelUpload(uploadId: string): Promise<ApiResponse> {
+      return await api(`/file/upload/${encodeURIComponent(uploadId)}/cancel`, {
+        method: "POST",
+      });
+    },
+
     async updateFolder(
       folderId: number,
       folderData: { folder_name: string; parent_id?: number | null },
@@ -221,6 +272,26 @@ const TeacherDashboardPage: React.FC<{ embedded?: boolean }> = ({
       });
     },
 
+    async moveFile(
+      fileId: number,
+      folderId: number | null,
+    ): Promise<ApiResponse> {
+      return await api(`/files/${fileId}/move`, {
+        method: "POST",
+        body: { folder_id: folderId },
+      });
+    },
+
+    async moveFolder(
+      folderId: number,
+      parentId: number | null,
+    ): Promise<ApiResponse> {
+      return await api(`/folders/${folderId}/move`, {
+        method: "POST",
+        body: { parent_id: parentId },
+      });
+    },
+
     async deleteFolder(folderId: number): Promise<ApiResponse> {
       return await api(`/folders/${folderId}`, {
         method: "DELETE",
@@ -230,6 +301,18 @@ const TeacherDashboardPage: React.FC<{ embedded?: boolean }> = ({
     async deleteFile(fileId: number): Promise<ApiResponse> {
       return await api(`/files/${fileId}`, {
         method: "DELETE",
+      });
+    },
+
+    async archiveFolder(folderId: number): Promise<ApiResponse> {
+      return await api(`/folders/${folderId}/archive`, {
+        method: "POST",
+      });
+    },
+
+    async archiveFile(fileId: number): Promise<ApiResponse> {
+      return await api(`/files/${fileId}/archive`, {
+        method: "POST",
       });
     },
 
@@ -394,23 +477,54 @@ const TeacherDashboardPage: React.FC<{ embedded?: boolean }> = ({
   };
 
   // Upload file handler
-  const handleUploadFile = async (formData: FormData): Promise<boolean> => {
+  const handleUploadFile = async (
+    formData: FormData,
+    abortController = new AbortController(),
+  ): Promise<boolean> => {
     const fileObj = formData.get("file") as unknown as globalThis.File;
+    const uploadId = crypto.randomUUID();
+    formData.append("upload_id", uploadId);
     let toastId: string | number | undefined;
+    const cancelUpload = async () => {
+      const cancelRequest = repositoryApi.cancelUpload(uploadId);
+      abortController.abort();
+      try {
+        const response = await cancelRequest;
+        if (!response.isSuccess) {
+          toast.error(response.message || "Failed to cancel upload");
+        }
+      } catch {
+        toast.error(
+          "Upload stopped, but server cancellation could not be confirmed.",
+        );
+      }
+    };
+    const uploadToastOptions = {
+      position: "bottom-right" as const,
+      cancel: {
+        label: "Cancel",
+        onClick: () => void cancelUpload(),
+      },
+    };
 
     try {
       // Show initial toast
-      toastId = toast.loading(`Uploading ${fileObj?.name}... 0%`, {
-        position: "bottom-right",
-      });
+      toastId = toast.loading(
+        `Uploading ${fileObj?.name}... 0%`,
+        uploadToastOptions,
+      );
 
-      const response = await repositoryApi.uploadFile(formData, (progress) => {
-        // Update toast with progress
-        toast.loading(`Uploading ${fileObj?.name}... ${progress}%`, {
-          id: toastId,
-          position: "bottom-right",
-        });
-      });
+      const response = await repositoryApi.uploadFile(
+        formData,
+        (progress) => {
+          // Update toast with progress
+          toast.loading(`Uploading ${fileObj?.name}... ${progress}%`, {
+            id: toastId,
+            ...uploadToastOptions,
+          });
+        },
+        abortController.signal,
+      );
 
       if (response.isSuccess) {
         toast.success(`✓ ${fileObj?.name} uploaded successfully`, {
@@ -428,6 +542,13 @@ const TeacherDashboardPage: React.FC<{ embedded?: boolean }> = ({
       }
     } catch (error) {
       console.error("Error uploading file:", error);
+      if (abortController.signal.aborted) {
+        toast.info(`Upload cancelled: ${fileObj?.name}`, {
+          id: toastId,
+          position: "bottom-right",
+        });
+        return false;
+      }
       toast.error(`Error uploading ${fileObj?.name}`, {
         id: toastId,
         position: "bottom-right",
@@ -551,10 +672,257 @@ const TeacherDashboardPage: React.FC<{ embedded?: boolean }> = ({
     setContextMenu({ visible: false, x: 0, y: 0, item: null });
   };
 
+  const handleArchive = async (item: RepositoryItem): Promise<void> => {
+    try {
+      let response: ApiResponse;
+      if (item.type === "folder") {
+        const folderId = item.originalData.id;
+        if (folderId === null) {
+          throw new Error("Cannot archive a folder without an ID.");
+        }
+        response = await repositoryApi.archiveFolder(folderId);
+      } else {
+        const fileId = item.originalData.id;
+        if (fileId === null) {
+          throw new Error("Cannot archive a file without an ID.");
+        }
+        response = await repositoryApi.archiveFile(fileId);
+      }
+
+      if (!response.isSuccess) {
+        toast.error(response.message || `Failed to archive ${item.type}`);
+        return;
+      }
+
+      toast.success(response.message || `${item.type} archived successfully`);
+      await fetchRepository();
+    } catch (error) {
+      console.error(`Error archiving ${item.type}:`, error);
+      toast.error(`Failed to archive ${item.type}`);
+    } finally {
+      setContextMenu({ visible: false, x: 0, y: 0, item: null });
+    }
+  };
+
+  const isFolderInSubtree = (folder: Folder, targetId: number): boolean =>
+    folder.id === targetId ||
+    (folder.children || []).some((child) => isFolderInSubtree(child, targetId));
+
+  const moveItem = async (
+    item: RepositoryItem,
+    destinationId: number | null,
+  ): Promise<boolean> => {
+    try {
+      let response: ApiResponse;
+      if (item.type === "folder") {
+        const folder = item.originalData as Folder;
+        if (folder.id === null) throw new Error("This folder cannot be moved.");
+        if ((folder.parent_id ?? null) === destinationId) {
+          toast.info("This folder is already in that location.");
+          return true;
+        }
+        if (
+          destinationId !== null &&
+          isFolderInSubtree(folder, destinationId)
+        ) {
+          toast.error("A folder cannot be moved inside itself.");
+          return false;
+        }
+        response = await repositoryApi.moveFolder(folder.id, destinationId);
+      } else {
+        const file = item.originalData as File;
+        if (file.folder_id === destinationId) {
+          toast.info("This file is already in that location.");
+          return true;
+        }
+        response = await repositoryApi.moveFile(file.id, destinationId);
+      }
+
+      if (!response.isSuccess) {
+        toast.error(response.message || `Failed to move ${item.type}.`);
+        return false;
+      }
+      toast.success(response.message || `${item.type} moved successfully.`);
+      await fetchRepository();
+      return true;
+    } catch (error) {
+      console.error(`Error moving ${item.type}:`, error);
+      toast.error(error instanceof Error ? error.message : `Failed to move ${item.type}.`);
+      return false;
+    }
+  };
+
+  const openMoveDialog = (item: RepositoryItem): void => {
+    setItemToMove(item);
+    setMoveDestinationId("");
+    setContextMenu({ visible: false, x: 0, y: 0, item: null });
+  };
+
+  const handleMoveSubmit = async (): Promise<void> => {
+    if (!itemToMove || !moveDestinationId) return;
+    const moved = await moveItem(
+      itemToMove,
+      moveDestinationId === "root" ? null : Number(moveDestinationId),
+    );
+    if (moved) {
+      setItemToMove(null);
+      setMoveDestinationId("");
+    }
+  };
+
+  const handleItemDragStart = (
+    event: React.DragEvent,
+    item: RepositoryItem,
+  ): void => {
+    event.dataTransfer.setData("application/x-sfrs-repository-item", item.id);
+    event.dataTransfer.effectAllowed = "move";
+    setDraggedItem(item);
+  };
+
+  const handleFolderDragOver = (
+    event: React.DragEvent,
+    folderId: number,
+  ): void => {
+    if (!event.dataTransfer.types.includes("application/x-sfrs-repository-item")) return;
+    event.preventDefault();
+    event.stopPropagation();
+    event.dataTransfer.dropEffect = "move";
+    setDropTargetFolderId(folderId);
+  };
+
+  const handleFolderDrop = async (
+    event: React.DragEvent,
+    folderId: number,
+  ): Promise<void> => {
+    if (!event.dataTransfer.types.includes("application/x-sfrs-repository-item")) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const item = draggedItem;
+    setDraggedItem(null);
+    setDropTargetFolderId(null);
+    if (item) await moveItem(item, folderId);
+  };
+
   const handleShare = (item: RepositoryItem): void => {
     setItemToShare(item);
+    setShareEmail("");
+    setSharePermission("viewer");
     setShareDialogOpen(true);
     setContextMenu({ visible: false, x: 0, y: 0, item: null });
+  };
+
+  useEffect(() => {
+    if (!shareDialogOpen || !itemToShare) return;
+    const itemId = itemToShare.originalData.id;
+    if (itemId === null) return;
+
+    let active = true;
+    setIsLoadingShares(true);
+    const loadShares =
+      itemToShare.type === "file"
+        ? sharingApi.getFileShares(itemId)
+        : sharingApi.getFolderShares(itemId);
+
+    loadShares
+      .then((response) => {
+        if (!response.isSuccess || !response.data) {
+          throw new Error(response.message || "Failed to load shares.");
+        }
+        if (active) setItemShares(response.data);
+      })
+      .catch((error: unknown) => {
+        if (active) {
+          setItemShares([]);
+          toast.error(
+            error instanceof Error ? error.message : "Failed to load shares.",
+          );
+        }
+      })
+      .finally(() => {
+        if (active) setIsLoadingShares(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [shareDialogOpen, itemToShare]);
+
+  const submitShare = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!itemToShare) return;
+    const itemId = itemToShare.originalData.id;
+    if (itemId === null) {
+      toast.error("This item cannot be shared because it has no ID.");
+      return;
+    }
+
+    setIsSavingShare(true);
+    try {
+      const response =
+        itemToShare.type === "file"
+          ? await sharingApi.shareFile(itemId, shareEmail.trim(), sharePermission)
+          : await sharingApi.shareFolder(itemId, shareEmail.trim(), sharePermission);
+      if (!response.isSuccess || !response.data) {
+        throw new Error(response.message || "Failed to share item.");
+      }
+      setItemShares((current) => [
+        ...current.filter((share) => share.share_id !== response.data!.share_id),
+        response.data!,
+      ]);
+      setShareEmail("");
+      toast.success(response.message || "Item shared successfully.");
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : "Failed to share item.",
+      );
+    } finally {
+      setIsSavingShare(false);
+    }
+  };
+
+  const updateSharePermission = async (
+    shareId: number,
+    permission: "viewer" | "editor",
+  ) => {
+    setProcessingShareId(shareId);
+    try {
+      const response = await sharingApi.updateShare(shareId, permission);
+      if (!response.isSuccess) {
+        throw new Error(response.message || "Failed to update permission.");
+      }
+      setItemShares((current) =>
+        current.map((share) =>
+          share.share_id === shareId ? { ...share, permission } : share,
+        ),
+      );
+      toast.success("Permission updated.");
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : "Failed to update permission.",
+      );
+    } finally {
+      setProcessingShareId(null);
+    }
+  };
+
+  const removeShare = async (shareId: number) => {
+    setProcessingShareId(shareId);
+    try {
+      const response = await sharingApi.removeShare(shareId);
+      if (!response.isSuccess) {
+        throw new Error(response.message || "Failed to remove access.");
+      }
+      setItemShares((current) =>
+        current.filter((share) => share.share_id !== shareId),
+      );
+      toast.success(response.message || "Access removed.");
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : "Failed to remove access.",
+      );
+    } finally {
+      setProcessingShareId(null);
+    }
   };
 
   const handleEmptySpaceContextMenu = (e: React.MouseEvent): void => {
@@ -578,6 +946,10 @@ const TeacherDashboardPage: React.FC<{ embedded?: boolean }> = ({
   const handleDragOver = (e: React.DragEvent<HTMLDivElement>) => {
     e.preventDefault();
     e.stopPropagation();
+    if (e.dataTransfer.types.includes("application/x-sfrs-repository-item")) {
+      setIsDraggingOver(false);
+      return;
+    }
     setIsDraggingOver(true);
   };
 
@@ -594,8 +966,13 @@ const TeacherDashboardPage: React.FC<{ embedded?: boolean }> = ({
     e.preventDefault();
     e.stopPropagation();
     setIsDraggingOver(false);
+    if (e.dataTransfer.types.includes("application/x-sfrs-repository-item")) {
+      setDraggedItem(null);
+      setDropTargetFolderId(null);
+      return;
+    }
 
-    const files = e.dataTransfer.files;
+    const files = Array.from(e.dataTransfer.files);
     if (files.length === 0) return;
 
     setIsUploadingFromDrop(true);
@@ -604,6 +981,8 @@ const TeacherDashboardPage: React.FC<{ embedded?: boolean }> = ({
       // Upload each file
       for (let i = 0; i < files.length; i++) {
         const file = files[i];
+        const abortController = new AbortController();
+        setDropUploadBatch({ current: i + 1, total: files.length });
         const formData = new FormData();
 
         // Use filename as description
@@ -616,7 +995,8 @@ const TeacherDashboardPage: React.FC<{ embedded?: boolean }> = ({
         }
 
         try {
-          const success = await handleUploadFile(formData);
+          const success = await handleUploadFile(formData, abortController);
+          if (abortController.signal.aborted) break;
           if (!success) {
             // Continue uploading other files even if one fails
             continue;
@@ -627,6 +1007,7 @@ const TeacherDashboardPage: React.FC<{ embedded?: boolean }> = ({
         }
       }
     } finally {
+      setDropUploadBatch(null);
       setIsUploadingFromDrop(false);
     }
   };
@@ -1019,9 +1400,12 @@ const TeacherDashboardPage: React.FC<{ embedded?: boolean }> = ({
               </div>
             ) : isUploadingFromDrop ? (
               <div className="flex items-center justify-center py-12">
-                <div className="text-center">
-                  <Loader2 className="w-8 h-8 animate-spin text-blue-500 mx-auto mb-3" />
-                  <p className="text-slate-600">Uploading files...</p>
+                <div className="w-full max-w-sm space-y-3 text-center">
+                  <Loader2 className="w-8 h-8 animate-spin text-blue-500 mx-auto" />
+                  <p className="text-slate-600">
+                    Uploading file {dropUploadBatch?.current ?? 1} of{" "}
+                    {dropUploadBatch?.total ?? 1}...
+                  </p>
                 </div>
               </div>
             ) : (
@@ -1082,7 +1466,28 @@ const TeacherDashboardPage: React.FC<{ embedded?: boolean }> = ({
                         {paginatedItems.map((item) => (
                           <Card
                             key={item.id}
-                            className="group relative cursor-pointer transition-all hover:shadow-md"
+                            draggable
+                            onDragStart={(event) => handleItemDragStart(event, item)}
+                            onDragEnd={() => {
+                              setDraggedItem(null);
+                              setDropTargetFolderId(null);
+                            }}
+                            onDragOver={(event) => {
+                              if (item.type === "folder" && item.originalData.id !== null) {
+                                handleFolderDragOver(event, item.originalData.id);
+                              }
+                            }}
+                            onDragLeave={() => {
+                              if (item.originalData.id === dropTargetFolderId) {
+                                setDropTargetFolderId(null);
+                              }
+                            }}
+                            onDrop={(event) => {
+                              if (item.type === "folder" && item.originalData.id !== null) {
+                                void handleFolderDrop(event, item.originalData.id);
+                              }
+                            }}
+                            className={`group relative cursor-pointer transition-all hover:shadow-md ${item.type === "folder" && item.originalData.id === dropTargetFolderId ? "ring-2 ring-blue-500 bg-blue-50" : ""}`}
                             onDoubleClick={() => {
                               if (item.type === "folder") {
                                 const folder = item.originalData as Folder;
@@ -1098,16 +1503,28 @@ const TeacherDashboardPage: React.FC<{ embedded?: boolean }> = ({
                             }}
                             onContextMenu={(e) => handleContextMenu(e, item)}
                           >
+                            {item.originalData.id !== null && (
+                              <FavoriteButton
+                                type={item.type}
+                                itemId={item.originalData.id}
+                                isFavorite={item.originalData.is_favorite ?? false}
+                                onChange={() => void fetchRepository()}
+                                className="absolute right-2 top-2 z-10"
+                              />
+                            )}
                             <CardContent className="p-4">
                               <div className="flex flex-col items-center gap-3 text-center">
-                                {item.type === "folder" ? (
-                                  <FolderIcon className="w-12 h-12 text-amber-500" />
-                                ) : (
-                                  <FileThumbnail
-                                    file={item.originalData as File}
-                                    className="w-12 h-12 "
-                                  />
-                                )}
+                                <div className="flex w-full aspect-[4/3] items-center justify-center">
+                                  {item.type === "folder" ? (
+                                    <FolderIcon className="w-12 h-12 text-amber-500" />
+                                  ) : (
+                                    <FileThumbnail
+                                      file={item.originalData as File}
+                                      className="w-12 h-12"
+                                      imageClassName="h-full w-full"
+                                    />
+                                  )}
+                                </div>
 
                                 <div className="w-full">
                                   <h3 className="font-medium text-sm break-words line-clamp-2">
@@ -1146,7 +1563,28 @@ const TeacherDashboardPage: React.FC<{ embedded?: boolean }> = ({
                             {paginatedItems.map((item) => (
                               <TableRow
                                 key={item.id}
-                                className="cursor-pointer hover:bg-slate-50 transition-colors"
+                                draggable
+                                onDragStart={(event) => handleItemDragStart(event, item)}
+                                onDragEnd={() => {
+                                  setDraggedItem(null);
+                                  setDropTargetFolderId(null);
+                                }}
+                                onDragOver={(event) => {
+                                  if (item.type === "folder" && item.originalData.id !== null) {
+                                    handleFolderDragOver(event, item.originalData.id);
+                                  }
+                                }}
+                                onDragLeave={() => {
+                                  if (item.originalData.id === dropTargetFolderId) {
+                                    setDropTargetFolderId(null);
+                                  }
+                                }}
+                                onDrop={(event) => {
+                                  if (item.type === "folder" && item.originalData.id !== null) {
+                                    void handleFolderDrop(event, item.originalData.id);
+                                  }
+                                }}
+                                className={`cursor-pointer transition-colors hover:bg-slate-50 ${item.type === "folder" && item.originalData.id === dropTargetFolderId ? "bg-blue-50 outline outline-2 outline-blue-500" : ""}`}
                                 onDoubleClick={() => {
                                   if (item.type === "folder") {
                                     const folder = item.originalData as Folder;
@@ -1179,7 +1617,17 @@ const TeacherDashboardPage: React.FC<{ embedded?: boolean }> = ({
                                   )}
                                 </TableCell>
                                 <TableCell className="font-medium text-slate-900">
-                                  {item.name}
+                                  <span className="flex items-center justify-between gap-2">
+                                    <span>{item.name}</span>
+                                    {item.originalData.id !== null && (
+                                      <FavoriteButton
+                                        type={item.type}
+                                        itemId={item.originalData.id}
+                                        isFavorite={item.originalData.is_favorite ?? false}
+                                        onChange={() => void fetchRepository()}
+                                      />
+                                    )}
+                                  </span>
                                 </TableCell>
                                 <TableCell className="text-slate-600">
                                   {item.type === "folder" ? (
@@ -1318,7 +1766,89 @@ const TeacherDashboardPage: React.FC<{ embedded?: boolean }> = ({
         selectedFolderId={currentFolderId}
         folders={allFolders}
       />
-
+      <AlertDialog
+        open={itemToArchive !== null}
+        onOpenChange={(open) => {
+          if (!open) setItemToArchive(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Archive this item?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {itemToArchive &&
+                `Archive "${itemToArchive.name}"? You can restore it later from Archives.`}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel onClick={() => setItemToArchive(null)}>
+              Cancel
+            </AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                if (itemToArchive) void handleArchive(itemToArchive);
+                setItemToArchive(null);
+              }}
+            >
+              Archive
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+      <Dialog
+        open={itemToMove !== null}
+        onOpenChange={(open) => {
+          if (!open) {
+            setItemToMove(null);
+            setMoveDestinationId("");
+          }
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Move {itemToMove?.type}</DialogTitle>
+            <DialogDescription>
+              Choose a destination folder for “{itemToMove?.name}”.
+            </DialogDescription>
+          </DialogHeader>
+          <Select value={moveDestinationId} onValueChange={setMoveDestinationId}>
+            <SelectTrigger aria-label="Destination folder">
+              <SelectValue placeholder="Choose a destination" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="root">Root</SelectItem>
+              {allFolders
+                .filter((folder) => {
+                  if (!itemToMove) return false;
+                  const sourceFolderId =
+                    itemToMove.type === "folder"
+                      ? (itemToMove.originalData as Folder).parent_id ?? null
+                      : (itemToMove.originalData as File).folder_id;
+                  if (folder.id === sourceFolderId) return false;
+                  if (itemToMove.type !== "folder") return true;
+                  const sourceFolder = itemToMove.originalData as Folder;
+                  return (
+                    folder.id !== sourceFolder.id &&
+                    !isFolderInSubtree(sourceFolder, folder.id)
+                  );
+                })
+                .map((folder) => (
+                  <SelectItem key={folder.id} value={String(folder.id)}>
+                    {folder.folder_name}
+                  </SelectItem>
+                ))}
+            </SelectContent>
+          </Select>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setItemToMove(null)}>
+              Cancel
+            </Button>
+            <Button disabled={!moveDestinationId} onClick={() => void handleMoveSubmit()}>
+              Move
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
       {/* File Preview Dialog */}
       <FilePreviewDialog
         open={previewDialogOpen}
@@ -1355,57 +1885,122 @@ const TeacherDashboardPage: React.FC<{ embedded?: boolean }> = ({
         onOpenChange={setDetailsDialogOpen}
         item={itemWithDetails}
       />
+      <ActivityLogDialog
+        open={activityTarget !== null}
+        onOpenChange={(open) => {
+          if (!open) setActivityTarget(null);
+        }}
+        target={activityTarget}
+      />
 
       {/* Share Dialog */}
       <Dialog open={shareDialogOpen} onOpenChange={setShareDialogOpen}>
-        <DialogContent className="sm:max-w-[425px]">
+        <DialogContent className="sm:max-w-xl">
           <DialogHeader>
             <DialogTitle>
               Share {itemToShare?.type === "folder" ? "Folder" : "File"}
             </DialogTitle>
-            <DialogDescription>{itemToShare?.name}</DialogDescription>
+            <DialogDescription>
+              Invite someone by email to access {itemToShare?.name}.
+            </DialogDescription>
           </DialogHeader>
-          <div className="space-y-4 py-4">
-            <div className="space-y-2">
-              <label className="text-sm font-medium">Share Link</label>
-              <div className="flex gap-2">
+          <form onSubmit={submitShare} className="space-y-5">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+              <div className="min-w-0 flex-1 space-y-2">
+                <Label htmlFor="share-email">Email address</Label>
                 <Input
-                  value={`${window.location.origin}/share/${itemToShare?.id}`}
-                  readOnly
-                  className="flex-1"
+                  id="share-email"
+                  type="email"
+                  autoComplete="email"
+                  required
+                  value={shareEmail}
+                  onChange={(event) => setShareEmail(event.target.value)}
+                  placeholder="name@example.com"
                 />
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => {
-                    const shareLink = `${window.location.origin}/share/${itemToShare?.id}`;
-                    navigator.clipboard.writeText(shareLink);
-                    toast.success("Share link copied to clipboard");
-                  }}
-                >
-                  Copy
-                </Button>
               </div>
-            </div>
-            <div className="space-y-2">
-              <label className="text-sm font-medium">Share Via</label>
-              <div className="flex gap-2">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => {
-                    const shareLink = `${window.location.origin}/share/${itemToShare?.id}`;
-                    window.open(
-                      `mailto:?subject=Check out this ${itemToShare?.type}&body=${shareLink}`,
-                      "_blank",
-                    );
-                  }}
+              <div className="space-y-2">
+                <Label htmlFor="share-permission">Permission</Label>
+                <Select
+                  value={sharePermission}
+                  onValueChange={(value) =>
+                    setSharePermission(value as "viewer" | "editor")
+                  }
                 >
-                  Email
-                </Button>
+                  <SelectTrigger id="share-permission" className="w-full sm:w-32">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="viewer">Viewer</SelectItem>
+                    <SelectItem value="editor">Editor</SelectItem>
+                  </SelectContent>
+                </Select>
               </div>
+              <Button type="submit" disabled={isSavingShare}>
+                {isSavingShare ? "Sharing..." : "Share"}
+              </Button>
             </div>
-          </div>
+            <section aria-label="People with access" className="space-y-3">
+              <h3 className="text-sm font-semibold">People with access</h3>
+              {isLoadingShares ? (
+                <p role="status" className="text-sm text-slate-500">
+                  Loading access list...
+                </p>
+              ) : itemShares.length === 0 ? (
+                <p className="text-sm text-slate-500">
+                  This item is not shared with anyone yet.
+                </p>
+              ) : (
+                <ul className="max-h-60 space-y-2 overflow-y-auto">
+                  {itemShares.map((share) => (
+                    <li
+                      key={share.share_id}
+                      className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3"
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-medium">
+                          {share.user?.full_name || "User"}
+                        </p>
+                        <p className="truncate text-sm text-slate-500">
+                          {share.user?.email || "Account unavailable"}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <Select
+                          value={share.permission}
+                          disabled={processingShareId === share.share_id}
+                          onValueChange={(value) =>
+                            void updateSharePermission(
+                              share.share_id,
+                              value as "viewer" | "editor",
+                            )
+                          }
+                        >
+                          <SelectTrigger
+                            aria-label={`Permission for ${share.user?.email ?? "user"}`}
+                            className="w-28"
+                          >
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="viewer">Viewer</SelectItem>
+                            <SelectItem value="editor">Editor</SelectItem>
+                          </SelectContent>
+                        </Select>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          disabled={processingShareId === share.share_id}
+                          onClick={() => void removeShare(share.share_id)}
+                        >
+                          Remove
+                        </Button>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          </form>
           <Button
             variant="outline"
             onClick={() => setShareDialogOpen(false)}
@@ -1429,6 +2024,17 @@ const TeacherDashboardPage: React.FC<{ embedded?: boolean }> = ({
           }
         }}
         onDelete={handleDelete}
+        onArchive={(item) => setItemToArchive(item)}
+        onMove={openMoveDialog}
+        onActivity={(item) => {
+          if (item.originalData.id !== null) {
+            setActivityTarget({
+              type: item.type,
+              id: item.originalData.id,
+              name: item.name,
+            });
+          }
+        }}
         onShare={handleShare}
         onDetails={handleDetails}
         onOpen={(item) => {

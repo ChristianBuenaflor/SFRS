@@ -28,6 +28,7 @@ interface FileUploadDialogProps {
     onUploadSuccess: (formData: FormData) => Promise<boolean>;
     selectedFolderId?: number | null;
     folders?: Folder[];
+    hideFolderSelection?: boolean;
 }
 
 export const FileUploadDialog: React.FC<FileUploadDialogProps> = ({
@@ -36,6 +37,7 @@ export const FileUploadDialog: React.FC<FileUploadDialogProps> = ({
     onUploadSuccess,
     selectedFolderId,
     folders = [],
+    hideFolderSelection = false,
 }) => {
     const [description, setDescription] = useState('');
     const [file, setFile] = useState<File | null>(null);
@@ -89,7 +91,13 @@ export const FileUploadDialog: React.FC<FileUploadDialogProps> = ({
     };
 
     return (
-        <Dialog open={open} onOpenChange={onOpenChange}>
+        <Dialog
+            open={open}
+            onOpenChange={(nextOpen) => {
+                if (!nextOpen && isLoading) return;
+                onOpenChange(nextOpen);
+            }}
+        >
             <DialogContent className="sm:max-w-md">
                 <DialogHeader>
                     <DialogTitle>Upload File</DialogTitle>
@@ -99,7 +107,7 @@ export const FileUploadDialog: React.FC<FileUploadDialogProps> = ({
                 <form onSubmit={handleSubmit}>
                     <div className="space-y-4 py-4">
                         {/* Folder Selection */}
-                        <div className="space-y-2">
+                        {!hideFolderSelection && <div className="space-y-2">
                             <Label htmlFor="folder">Folder</Label>
                             <Select value={folderId} onValueChange={setFolderId}>
                                 <SelectTrigger id="folder">
@@ -114,7 +122,7 @@ export const FileUploadDialog: React.FC<FileUploadDialogProps> = ({
                                     ))}
                                 </SelectContent>
                             </Select>
-                        </div>
+                        </div>}
 
                         {/* Description */}
                         <div className="space-y-2">

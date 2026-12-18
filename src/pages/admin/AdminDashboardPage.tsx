@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -21,6 +21,8 @@ import {
 import { toast } from 'sonner';
 import { DetailsDialog } from "../../teacher/components/DetailsDialog";
 import { ContextMenu } from "../../teacher/components/ContextMenu";
+import { ActivityLogsPanel, ActivityLogDialog } from "@/pages/ActivityLogsPage";
+import type { ActivityTarget } from "@/services/activityLogsApi";
 import SettingsPage from "@/pages/SettingsPage";
 import { getDefaultFileView, setDefaultFileView } from "@/lib/userPreferences";
 import {
@@ -80,15 +82,6 @@ interface PaginationState {
     totalItems: number;
 }
 
-interface ActivityLogEntry {
-    id: number;
-    userName: string;
-    role: string;
-    action: string;
-    itemName: string;
-    timestamp: string;
-}
-
 interface AdminUserRow {
     id: number;
     full_name: string;
@@ -99,16 +92,11 @@ interface AdminUserRow {
     updated_at?: string;
 }
 
-const sampleActivityLogs: ActivityLogEntry[] = [
-    { id: 1, userName: 'Avery Taylor', role: 'Teacher', action: 'Uploaded', itemName: 'Science Fair Proposal.pdf', timestamp: '2026-12-17T09:42:00' },
-    { id: 2, userName: 'Jordan Lee', role: 'Teacher', action: 'Updated', itemName: 'Math Syllabus.docx', timestamp: '2026-12-17T09:18:00' },
-    { id: 3, userName: 'Morgan Chen', role: 'Teacher', action: 'Deleted', itemName: 'Outdated Schedule.xlsx', timestamp: '2026-12-17T08:55:00' },
-    { id: 4, userName: 'Avery Taylor', role: 'Teacher', action: 'Created folder', itemName: 'Term 2 Resources', timestamp: '2026-12-16T15:24:00' },
-    { id: 5, userName: 'Casey Reed', role: 'Principal', action: 'Downloaded', itemName: 'Classroom Safety Guide.pdf', timestamp: '2026-12-16T14:10:00' },
-];
+const adminTabs = ['dashboard', 'manage-accounts', 'setup-manager', 'logs', 'archives', 'settings'];
 
 const AdminDashboardPage: React.FC = () => {
     const navigate = useNavigate();
+    const [searchParams, setSearchParams] = useSearchParams();
     const [files, setFiles] = useState<File[]>([]);
     const [folders, setFolders] = useState<Folder[]>([]);
     const [pendingUsers, setPendingUsers] = useState<User[]>([]);
@@ -121,7 +109,19 @@ const AdminDashboardPage: React.FC = () => {
     const [selectedTeacherId, setSelectedTeacherId] = useState<number | null>(null);
     const [currentFolderId, setCurrentFolderId] = useState<number | null>(null);
     const [selectedAdmin, setSelectedAdmin] = useState<User | null>(null);
-    const [activeTab, setActiveTab] = useState<string>('dashboard');
+    const requestedTab = searchParams.get('tab');
+    const activeTab = adminTabs.includes(requestedTab ?? '') ? requestedTab ?? 'dashboard' : 'dashboard';
+    const setActiveTab = (tab: string) => {
+        setSearchParams((currentParams) => {
+            const nextParams = new URLSearchParams(currentParams);
+            if (tab === 'dashboard') {
+                nextParams.delete('tab');
+            } else {
+                nextParams.set('tab', tab);
+            }
+            return nextParams;
+        });
+    };
     const [accountTab, setAccountTab] = useState('all-users');
     const [approvalTab, setApprovalTab] = useState('pending');
     const [selectedUser, setSelectedUser] = useState<AdminUserRow | null>(null);
@@ -134,7 +134,8 @@ const AdminDashboardPage: React.FC = () => {
 
     // New states for enhanced functionality
     const [viewMode, setViewMode] = useState<"grid" | "list">(getDefaultFileView);
-    const [sortBy, setSortBy] = useState<"name" | "date" | "size" | "type">("name");
+    type SortBy = "name" | "date" | "size" | "type";
+    const [sortBy, setSortBy] = useState<SortBy>("name");
     const [sortOrder, setSortOrder] = useState<"asc" | "desc">("asc");
     const [contextMenu, setContextMenu] = useState<ContextMenuState>({
         visible: false,
@@ -144,13 +145,14 @@ const AdminDashboardPage: React.FC = () => {
     });
     const [detailsDialogOpen, setDetailsDialogOpen] = useState<boolean>(false);
     const [itemWithDetails, setItemWithDetails] = useState<RepositoryItem | null>(null);
+    const [activityTarget, setActivityTarget] = useState<ActivityTarget | null>(null);
     const [pagination, setPagination] = useState<PaginationState>({
         currentPage: 1,
         itemsPerPage: 20,
         totalItems: 0,
     });
 
-    const principalService = {
+    const principalService = useMemo(() => ({
         async viewAllRepositories(search?: string): Promise<RepositoryResponse> {
             const token = localStorage.getItem('token');
             const url = new URL('https://api-sfrs.slarenasitsolutions.com/public/api/all-repositories');
@@ -232,7 +234,7 @@ const AdminDashboardPage: React.FC = () => {
             const blob = await response.blob();
             return URL.createObjectURL(blob);
         },
-    };
+    }), []);
 
     // File preview handler
     const handlePreviewFile = async (file: File) => {
@@ -248,7 +250,7 @@ const AdminDashboardPage: React.FC = () => {
                 ...file,
                 file_url: previewUrl
             });
-        } catch (error: any) {
+        } catch (error) {
             console.error('Error previewing file:', error);
             toast.error("Failed to preview file");
 
@@ -364,7 +366,7 @@ const AdminDashboardPage: React.FC = () => {
     };
 
     // Rest of your existing functions remain the same...
-    const fetchRepositories = async (search?: string) => {
+    const fetchRepositories = useCallback(async (search?: string) => {
         setIsLoadingFiles(true);
         setIsLoadingFolders(true);
         try {
@@ -379,7 +381,7 @@ const AdminDashboardPage: React.FC = () => {
                 setFiles([]);
                 setFolders([]);
             }
-        } catch (error: any) {
+        } catch (error) {
             console.error('Error fetching repositories:', error);
             toast.error("Error connecting to server");
             setFiles([]);
@@ -388,9 +390,9 @@ const AdminDashboardPage: React.FC = () => {
             setIsLoadingFiles(false);
             setIsLoadingFolders(false);
         }
-    };
+    }, [principalService]);
 
-    const fetchPendingUsers = async () => {
+    const fetchPendingUsers = useCallback(async () => {
         setIsLoadingAdmins(true);
         try {
             const response = await principalService.getPendingUsers();
@@ -400,16 +402,16 @@ const AdminDashboardPage: React.FC = () => {
                 toast.error(response.message || "Failed to load pending approvals");
                 setPendingUsers([]);
             }
-        } catch (error: any) {
+        } catch (error) {
             console.error('Error fetching pending users:', error);
             toast.error("Error loading pending approvals");
             setPendingUsers([]);
         } finally {
             setIsLoadingAdmins(false);
         }
-    };
+    }, [principalService]);
 
-    const fetchApprovalHistory = async () => {
+    const fetchApprovalHistory = useCallback(async () => {
         try {
             const response = await principalService.getApprovalHistory();
             if (response.isSuccess && response.data) {
@@ -418,23 +420,23 @@ const AdminDashboardPage: React.FC = () => {
                 toast.error(response.message || "Failed to load approval history");
                 setApprovalHistory([]);
             }
-        } catch (error: any) {
+        } catch (error) {
             console.error('Error fetching approval history:', error);
             toast.error("Error loading approval history");
             setApprovalHistory([]);
         }
-    };
+    }, [principalService]);
 
     useEffect(() => {
         fetchRepositories();
         fetchPendingUsers();
-    }, []);
+    }, [fetchRepositories, fetchPendingUsers]);
 
     useEffect(() => {
         if (activeTab === 'manage-accounts') {
             fetchApprovalHistory();
         }
-    }, [activeTab]);
+    }, [activeTab, fetchApprovalHistory]);
 
     useEffect(() => {
         if (activeTab === 'dashboard') {
@@ -465,7 +467,7 @@ const AdminDashboardPage: React.FC = () => {
             } else {
                 toast.error(response.message || 'Failed to approve user');
             }
-        } catch (error: any) {
+        } catch {
             toast.error('Failed to approve user');
         } finally {
             setProcessingAdminId(null);
@@ -483,7 +485,7 @@ const AdminDashboardPage: React.FC = () => {
             } else {
                 toast.error(response.message || 'Failed to reject user');
             }
-        } catch (error: any) {
+        } catch {
             toast.error('Failed to reject user');
         } finally {
             setProcessingAdminId(null);
@@ -609,15 +611,19 @@ const AdminDashboardPage: React.FC = () => {
                         new Date(a.updatedAt).getTime() - new Date(b.updatedAt).getTime();
                     break;
                 case "size":
+                {
                     const aSize = a.fileSize || 0;
                     const bSize = b.fileSize || 0;
                     compareValue = aSize - bSize;
                     break;
+                }
                 case "type":
+                {
                     const aType = a.type === "folder" ? "folder" : a.fileType || "";
                     const bType = b.type === "folder" ? "folder" : b.fileType || "";
                     compareValue = aType.localeCompare(bType);
                     break;
+                }
             }
 
             return sortOrder === "asc" ? compareValue : -compareValue;
@@ -1302,34 +1308,7 @@ const AdminDashboardPage: React.FC = () => {
                     ) : activeTab === 'logs' ? (
                         <div className="flex-1 overflow-auto p-6">
                             <div className="mx-auto max-w-6xl space-y-6">
-                                <div>
-                                    <h2 className="text-2xl text-slate-900 mb-2">Activity Logs</h2>
-                                    <p className="text-slate-600">Example file activity across user accounts</p>
-                                </div>
-                                <Card>
-                                    <CardContent className="divide-y p-0">
-                                        <div className="border-b bg-amber-50 px-4 py-3 text-sm text-amber-900">
-                                            Static preview only — these sample events are not live user activity.
-                                        </div>
-                                        {sampleActivityLogs.map(item => (
-                                            <div key={item.id} className="flex items-center gap-4 p-4">
-                                                <Avatar className="h-10 w-10">
-                                                    <AvatarFallback className="bg-slate-200 text-slate-700">
-                                                        {getInitials(item.userName)}
-                                                    </AvatarFallback>
-                                                </Avatar>
-                                                <div className="min-w-0 flex-1">
-                                                    <p className="text-sm text-slate-900">{item.userName}</p>
-                                                    <p className="text-xs text-slate-500">{item.role} · {item.itemName}</p>
-                                                </div>
-                                                <div className="shrink-0 text-right">
-                                                    <Badge variant="secondary">{item.action}</Badge>
-                                                    <p className="mt-1 text-xs text-slate-500">{formatDateTime(item.timestamp)}</p>
-                                                </div>
-                                            </div>
-                                        ))}
-                                    </CardContent>
-                                </Card>
+                                <ActivityLogsPanel scopeAll />
                             </div>
                         </div>
                     ) : activeTab === 'archives' ? (
@@ -1609,7 +1588,7 @@ const AdminDashboardPage: React.FC = () => {
                                                 </div>
                                                 <Select
                                                     value={sortBy}
-                                                    onValueChange={(value) => setSortBy(value as any)}
+                                                    onValueChange={(value) => setSortBy(value as SortBy)}
                                                 >
                                                     <SelectTrigger className="text-sm border rounded-md px-3 py-2 bg-white w-40">
                                                         <SelectValue placeholder="Sort By" />
@@ -1925,6 +1904,15 @@ const AdminDashboardPage: React.FC = () => {
                     setContextMenu({ visible: false, x: 0, y: 0, item: null });
                 }}
                 onDetails={handleDetails}
+                onActivity={(item) => {
+                    if (item.originalData.id !== null) {
+                        setActivityTarget({
+                            type: item.type,
+                            id: item.originalData.id,
+                            name: item.name,
+                        });
+                    }
+                }}
                 onOpen={(item) => {
                     if (item.type === "folder") {
                         const folder = item.originalData as Folder;
@@ -1944,6 +1932,13 @@ const AdminDashboardPage: React.FC = () => {
                 open={detailsDialogOpen}
                 onOpenChange={setDetailsDialogOpen}
                 item={itemWithDetails}
+            />
+            <ActivityLogDialog
+                open={activityTarget !== null}
+                onOpenChange={(open) => {
+                    if (!open) setActivityTarget(null);
+                }}
+                target={activityTarget}
             />
             <Dialog open={isPreviewOpen} onOpenChange={handleClosePreview}>
                 <DialogContent className="max-w-4xl max-h-[90vh]">

@@ -5,6 +5,7 @@ import type { FileThumbnailProps } from '@/types/TeacherTypes'
 export const FileThumbnail: React.FC<FileThumbnailProps> = ({
     file,
     className = "w-12 h-12",
+    imageClassName = className,
     showLoader = true
 }) => {
     const [imageError, setImageError] = useState(false);
@@ -58,7 +59,7 @@ export const FileThumbnail: React.FC<FileThumbnailProps> = ({
     }
 
     return (
-        <div className={`relative ${className}`}>
+        <div className={`relative ${imageClassName}`}>
             {/* Loading spinner */}
             {isLoading && showLoader && (
                 <div className="absolute inset-0 flex items-center justify-center bg-gray-100 rounded-lg">
@@ -75,9 +76,9 @@ export const FileThumbnail: React.FC<FileThumbnailProps> = ({
 
             {/* Actual image */}
             <img
-                src={file.file_url}
+                src={`https://api-sfrs.slarenasitsolutions.com/public/api/preview/files/${file.id}`}
                 alt={file.file_name}
-                className={`${className} object-cover rounded-lg border border-gray-200 transition-all duration-200 ${imageLoaded && !isLoading ? 'opacity-100' : 'opacity-0'
+                className={`h-full w-full object-cover rounded-lg border border-gray-200 transition-all duration-200 ${imageLoaded && !isLoading ? 'opacity-100' : 'opacity-0'
                     }`}
                 onLoad={handleImageLoad}
                 onError={handleImageError}

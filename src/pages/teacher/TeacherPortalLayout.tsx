@@ -1,6 +1,7 @@
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import {
   Archive,
+  Activity,
   Clock3,
   FolderOpen,
   LayoutDashboard,
@@ -18,6 +19,7 @@ const navigation = [
   { label: "My Files", path: "/dashboard/my-files", icon: FolderOpen },
   { label: "Shared With Me", path: "/dashboard/shared-with-me", icon: Share2 },
   { label: "Recent Files", path: "/dashboard/recent-files", icon: Clock3 },
+  { label: "Activity", path: "/dashboard/activity-logs", icon: Activity },
   { label: "Favorites", path: "/dashboard/favorites", icon: Star },
   { label: "Archives", path: "/dashboard/archives", icon: Archive },
 ];

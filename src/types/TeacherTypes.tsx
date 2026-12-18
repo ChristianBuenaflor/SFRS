@@ -8,6 +8,7 @@ export interface User {
 export interface FileThumbnailProps {
     file: any;
     className?: string;
+    imageClassName?: string;
     showLoader?: boolean;
 }
 
@@ -20,6 +21,7 @@ export interface File {
     file_type: string;
     file_size: number;
     file_url?: string;
+    is_favorite?: boolean;
     is_archived: boolean;
     created_at: string;
     updated_at: string;
@@ -35,6 +37,7 @@ export interface Folder {
     created_at?: string;
     updated_at?: string;
     folder_url?: string;
+    is_favorite?: boolean;
     children?: Folder[];
     files?: File[];
 }
